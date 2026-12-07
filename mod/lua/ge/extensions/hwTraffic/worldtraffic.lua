@@ -334,7 +334,11 @@ function M.update(ctx)
         local c = world.vehCentre(veh)
         local vis, d = true, 0
         if cam then vis, d = inView(cam, c.x, c.y, c.z) end
-        local hidden = (not vis and d > v.hiddenDist_m) or d > v.worldRespawnDist_m
+        -- (our build) far counts as hidden only out of their sight too (tdscompat.unparkHidden, the check a car handed
+        -- back passes): a queue 150-350 m ahead of the player, in plain view, was parked in one go and the whole jam
+        -- vanished in front of him (Moscow 2026-12-07)
+        local hidden = (not vis and d > v.hiddenDist_m)
+          or (d > v.worldRespawnDist_m and tdscompat.unparkHidden(cam, c.x, c.y, c.z))
         local cwId, s, lat, vel
         if ctx.cor then
           local _, vl, dir = world.vehPose(veh)

@@ -78,6 +78,41 @@ function S.visual_edge_follows_the_game_cars_ahead()
   S2.player, S2.playerCw, S2.onCorridor, S2.full, S2.visMinD = nil, nil, false, false, nil
 end
 
+-- the other way left far behind the player (an estimated road grown on without it): traced again after OPP_LOST_S,
+-- then not again for OPP_GAP_S, twice as long while it stays lost; near again, nothing
+function S.other_way_left_behind_is_traced_again()
+  local main = require('hwTraffic/main')
+  local geo = require('hwTraffic/geo')
+  local S2 = main.S
+  local A, B = T.straightCorridor(4000, 3, {}), T.straightCorridor(4000, 3, {})
+  A.opposite, B.opposite = 'B', 'A'
+  local farB = 2000
+  local proj0 = geo.project
+  geo.project = function(line, x, y, ...)
+    if line == B.line then return 0, 0, farB * farB end
+    return proj0(line, x, y, ...)
+  end
+  S2.cor = { order = { 'A', 'B' }, cways = { A = A, B = B } }
+  S2.playerCw, S2.onCorridor, S2.lastPos = 'A', true, { x = 0, y = 100 }
+  S2.oppLostT, S2.oppRebuildT, S2.oppGap = nil, nil, nil
+  T.eq(main.oppositeLost(100), false, 'just lost: not yet')
+  T.eq(main.oppositeLost(100 + main.OPP_LOST_S - 0.1), false, 'under OPP_LOST_S: not yet')
+  local lost, far = main.oppositeLost(100 + main.OPP_LOST_S)
+  T.eq(lost, true, 'lost for OPP_LOST_S: traced again')
+  T.ok(math.abs(far - farB) < 1, 'how far it is')
+  T.eq(main.oppositeLost(110), false, 'just traced: still lost, waits')
+  T.eq(main.oppositeLost(104 + main.OPP_GAP_S + main.OPP_LOST_S), true, 'after OPP_GAP_S: again')
+  T.eq(main.oppositeLost(108 + main.OPP_GAP_S * 2 + main.OPP_LOST_S), false, 'then twice as long')
+  farB = 20
+  T.eq(main.oppositeLost(500), false, 'near again: nothing')
+  T.eq(S2.oppGap, nil, 'and the wait is back to OPP_GAP_S')
+  S2.cor.cways.A.opposite = nil
+  farB = 2000
+  T.eq(main.oppositeLost(600), false, 'no other way at all (a one-way road): never')
+  geo.project = proj0
+  S2.cor, S2.playerCw, S2.onCorridor, S2.lastPos, S2.oppLostT, S2.oppRebuildT, S2.oppGap = nil, nil, false, nil, nil, nil, nil
+end
+
 function S.budget_parks_one_at_a_time()
   local v = { worldParkCool_s = 0.5 }
   T.eq(worldtraffic.parkAllowed(v, 10, nil), 1, 'nothing parked yet: one')

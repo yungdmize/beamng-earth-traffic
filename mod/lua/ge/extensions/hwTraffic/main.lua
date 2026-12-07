@@ -465,9 +465,41 @@ end
 -- Keeps a map-fallback corridor under the player: built again (easing in) near the end of the traced road, after
 -- leaving it for a few seconds, and after a BeamNG.Earth rebase (its lines are game coordinates, with no latitude /
 -- longitude to place again); every few seconds the data is asked again, and a data road found replaces it.
+-- (our build) the other way of the player's carriageway this far from him for OPP_LOST_S: the estimated road is traced
+-- again here (at most every OPP_GAP_S). Growing on keeps the other way as it was when the new trace does not line up
+-- with it ("kept as it was: A: lines 614 m apart"), and it was left kilometres behind: nothing came the other way
+-- (Moscow 2026-12-07, 160 s with no oncoming traffic).
+M.OPP_LOST_M = 150
+M.OPP_LOST_S = 4
+M.OPP_GAP_S = 20
+M.OPP_GAP_MAX_S = 160
+function M.oppositeLost(now)
+  local cw = S.playerCw and S.cor and S.cor.cways[S.playerCw]
+  local ocw = cw and cw.opposite and S.cor.cways[cw.opposite]
+  local p = S.lastPos
+  if not (ocw and p and S.onCorridor) then S.oppLostT = nil; return false end
+  local _, _, d2 = geo.project(ocw.line, p.x, p.y)
+  if not d2 or d2 <= M.OPP_LOST_M * M.OPP_LOST_M then S.oppLostT, S.oppGap = nil, nil; return false end
+  S.oppLostT = S.oppLostT or now
+  local gap = S.oppGap or M.OPP_GAP_S
+  if now - S.oppLostT < M.OPP_LOST_S or now - (S.oppRebuildT or -math.huge) < gap then return false end
+  -- traced again and still lost (the road here gives no other way in line): twice as long to the next try
+  S.oppLostT, S.oppRebuildT = nil, now
+  S.oppGap = S.oppGap and math.min(S.oppGap * 2, M.OPP_GAP_MAX_S) or M.OPP_GAP_S
+  return true, math.sqrt(d2)
+end
+
 local function followMap(now)
   if not (S.cor and S.cor.auto == 'map' and S.W) or S.usJob or world.rebasing() then return end
   if now - (S.mapT or 0) < 1 then return end
+  local lost, far = M.oppositeLost(now)
+  if lost then
+    diag.log('I', 'corridor', 'the other way is %.0f m from the player: the estimated road traced again here', far)
+    diag.event('oppositeLost', { m = math.floor(far) })
+    S.mapJob, S.mapOffT, S.mapT, S.easeNext = nil, nil, now, true
+    mapFallback(true)
+    return
+  end
   if config.t.autoLoadUS and corridorLoad.usAvailable() and now - (S.mapUsT or 0) > 5 then
     S.mapUsT = now
     M.loadUSSoft()     -- a data road under the player replaces this corridor (stepUSSoft); none: nothing changes
@@ -570,6 +602,7 @@ end
 -- traffic still counts as being on that carriageway. The current carriageway wins ties (stickLat_m) and is kept for
 -- offCorridorGrace_s after the player leaves its width, so a spin onto the shoulder does not hand every real car
 -- back and take it again a moment later.
+M.AGAINST_MS = 5
 local function locatePlayer()
   local veh = world.playerVehicle()
   if not veh then S.onCorridor = false; return nil end
@@ -615,8 +648,13 @@ local function locatePlayer()
       -- moving against a carriageway the player is not on: the other half of a two-way road, ~2 lanes off, is not taken
       -- over theirs on a near tie (AK-2 game check 2026-12-06: matched to B while driving A's way)
       if not mine and signed < -0.3 then score = score + v.laneWidth_m end
+      -- (our build) moving at speed against a carriageway he is not on: never taken (an estimated road's other way traced
+      -- beside his lanes took him over, full / visual flipped 4 times in 20 s and the game cars were taken and handed
+      -- back each time: cars blinking near him, a pile-up of the ones handed back, Moscow 2026-12-07); still on it
+      -- (mine) when he turns to drive against it
+      local against = not mine and signed < -0.5 and (S.motion.speed or 0) > M.AGAINST_MS
       if not nearLat or math.abs(lat) < math.abs(nearLat) then near, nearS, nearLat = id, s, lat end
-      if math.abs(lat) < half and (mine or along > 0.3) and (not bestScore or score < bestScore) then
+      if math.abs(lat) < half and (mine or along > 0.3) and not against and (not bestScore or score < bestScore) then
         best, bestScore, bestS, bestLat = id, score, s, lat
       end
     end
