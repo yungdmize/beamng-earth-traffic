@@ -46,8 +46,11 @@ M.v = {
   fullAhead_m = 450,
   fullShare = 0.6,
   fullHold_s = 4,                 -- the other mode must hold this long before it is taken (same carriageway)
-  visualMinDist_m = 500,          -- visual mode: model cars nearer than this are not drawn (faded over visualFade_m)
-  visualFade_m = 100,
+  visualMinDist_m = 500,          -- visual mode, the player's side: model cars nearer than this are never drawn ...
+  visualMinFloor_m = 200,         -- ... from here on they may be (no game car ahead on his side)
+  visualAfterGame_m = 40,         -- ... else from the farthest game car ahead on his side + this
+  visualMinRate_ms = 40,          -- ... the edge moves at most this fast (no cars popping as the game's come and go)
+  visualFade_m = 60,              -- faded in over this past the edge
   worldPinRange_m = 400,          -- a game car on our highway this close is pinned into our model (model cars follow it)
   -- 0.8.2 (owner: "be more picky about what cars are loaded near the player"): LOD 0 is the soft body's own
   -- look now, so a car goes soft body later (7 -> 4.5 s, busy 4 -> 3 s) and back sooner (9 -> 6 s): fewer
@@ -273,6 +276,9 @@ M.v = {
   congestedAt = 1.05,             -- a cell breaks down above this x critical density ...
   recoverAt = 0.90,               -- ... and recovers below this (hysteresis band; = congestedAt: none)
   queueWave_kmh = 15,             -- measured branch: q = w (kj - k) inside queues (PeMS D8 fit: w 15, kj 133)
+  overMax_kmh = 20,               -- (our build) no model car or soft body wants more than the limit + this (-1: no cap)
+  recklessExtra = 0.15,
+  holdFaster_kmh = 15, holdGap_m = 30, holdLead_s = 6,   -- (our build) no pulling out with a faster car closing behind           -- (our build) this share of new non-truck cars more get a reckless driver (cars.lua)
   overPosted = 1.04,              -- free-flow speed / posted limit (PeMS D8: 108 km/h on 65 mph roads; was 1.10)
   macroSliceCells = 400,          -- cells updated per frame at most (time slicing)
   warmStart_h = 0,                -- > 0: fast-forward exactly this much model time on load; 0 = auto (below)

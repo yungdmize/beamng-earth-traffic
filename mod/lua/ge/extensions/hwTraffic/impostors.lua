@@ -174,11 +174,13 @@ function M.update(W, cam, playerCw, night, puppetSet, t)
     return ((x - cam.x) * fxh + (y - cam.y) * fyh) / d > cosEdge - (pad or 0) / d
   end
   local maxD = 0
+  -- (our build) visual mode: the near cut (M.minD) on the player's carriageway only (M.minCw), set per carriageway
+  local minOn = false
   local function draw(x, y, z, dx, dy, d, len, width, sc)
     sc = sc or 1
     if d > fadeFrom then sc = sc * math.max(0, (range - d) / (range - fadeFrom)) end
     -- (our build) visual mode (main.visualMinD): nothing nearer than minD, faded in over fadeD past it
-    if M.minD then
+    if minOn then
       if d < M.minD then return end
       local fd = M.fadeD or 0
       if fd > 0 and d < M.minD + fd then sc = sc * (d - M.minD) / fd end
@@ -211,6 +213,7 @@ function M.update(W, cam, playerCw, night, puppetSet, t)
   local fadeT = fade.on() and fade.duration() or 0
   local nearbuild = package.loaded['hwTraffic/nearbuild']
   for _, id in ipairs(W.cor.order) do
+    minOn = M.minD ~= nil and (M.minCw == nil or id == M.minCw)
     local ms = W.mic[id]
     for _, c in ipairs(ms.cars) do
       local inSet = puppetSet and puppetSet[c]
@@ -240,6 +243,7 @@ function M.update(W, cam, playerCw, night, puppetSet, t)
   cur.alpha, cur.prof = 1, nil
   -- 2) macro cells outside the windows, nearest first would be best; v1 walks outward from the camera's cell
   for _, id in ipairs(W.cor.order) do
+    minOn = M.minD ~= nil and (M.minCw == nil or id == M.minCw)
     local cw, st, ms = W.cor.cways[id], W.mac[id], W.mic[id]
     local line, c = cw.line, cw.cells
     local sCam = geo.project(line, cam.x, cam.y)

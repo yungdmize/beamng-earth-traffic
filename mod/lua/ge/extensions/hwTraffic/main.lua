@@ -851,7 +851,8 @@ local function stepWorld(now)
   for _ in pairs(T.real) do nReal = nReal + 1 end
   local pv = world.playerVehicle()
   worldtraffic.update({
-    W = S.W, cor = S.W and hwHere() and S.cor or nil, onHighway = hwHere(),
+    -- (our build) a visual corridor: game cars on it are pinned into our model (model cars see them) but never parked
+    W = S.W, cor = S.W and S.cor or nil, onHighway = hwHere(), noPark = S.full == false,
     ourNeed = hwHere() and math.max(nReal, T.nWant or 0) or nReal,
     ownVid = function(id) return real.byVid[id] ~= nil or real.byTrailer[id] ~= nil end,
     playerVid = pv and pv:getID() or nil,
@@ -984,10 +985,36 @@ real.onBindFailed = function(car, err)
   end
 end
 
--- (our build) the nearest model cars drawn: nil in full mode or off the corridor
+-- (our build) the nearest model cars drawn on the player's carriageway: nil in full mode or off the corridor.
+-- Visual mode: just past the farthest game car ahead of him on it (worldtraffic's pinned guests) + visualAfterGame_m,
+-- within [visualMinFloor_m, visualMinDist_m], moving at most visualMinRate_ms: no empty stretch between the game's
+-- traffic and ours (owner 2026-12-07: "the seam where our traffic ends and hw starts is visible").
 function M.visualMinD()
-  if S.onCorridor and not S.full then return config.v.visualMinDist_m end
+  if S.onCorridor and not S.full then return S.visMinD or config.v.visualMinDist_m end
   return nil
+end
+
+function M.visualMinTarget()
+  local v = config.v
+  local far
+  if S.player and S.playerCw then
+    for _, g in pairs(worldtraffic.guests) do
+      if g.cwId == S.playerCw and g.car and g.car.s > S.player.s then
+        local ahead = g.car.s - S.player.s
+        if not far or ahead > far then far = ahead end
+      end
+    end
+  end
+  local want = far and far + v.visualAfterGame_m or v.visualMinFloor_m
+  return math.max(v.visualMinFloor_m, math.min(v.visualMinDist_m, want))
+end
+
+function M.updateVisualMin(dt)
+  if not (S.onCorridor and S.full == false) then S.visMinD = nil; return end
+  local want = M.visualMinTarget()
+  local cur = S.visMinD or want
+  local step = config.v.visualMinRate_ms * (dt or 0)
+  S.visMinD = cur + math.max(-step, math.min(step, want - cur))
 end
 
 local function stepPuppets(cam, dt)
@@ -1009,7 +1036,8 @@ local function stepPuppets(cam, dt)
         if not c.pinned and not c.gaveWay and not c.unbuilt then
           local x, y, z = micro.pose(ms, c, S.W.alpha)
           -- (our build) visual mode: the game's traffic has the road round the player, model cars only far ahead
-          if not minD2 or (x - cam.x) ^ 2 + (y - cam.y) ^ 2 >= minD2 then
+          -- (the oncoming side is drawn all the way in: its speed is hard to read anyway, owner 2026-12-07)
+          if not minD2 or id ~= S.playerCw or (x - cam.x) ^ 2 + (y - cam.y) ^ 2 >= minD2 then
             list[#list + 1] = { car = c, cwId = id, x = x, y = y, z = c.zDraw or z }
           end
         end
@@ -1151,6 +1179,7 @@ local function update(dtReal, dtSim)
   end
   diag.run('player', locatePlayer)
   M.updateFull(now)
+  M.updateVisualMin(dtReal)
   -- a teleport (the player moved much further than his speed allows): the windows may fill at once (windowCentres)
   local pv = S.playerVeh
   if pv then
@@ -1230,7 +1259,7 @@ local function update(dtReal, dtSim)
     if not tg.freezeTiers then diag.run('tiers', stepTiers, cam, now) end
     diag.run('puppets', stepPuppets, cam, dtReal)
     if tg.isolate == 'none' or tg.isolate == 'impostors' then
-      impostors.minD, impostors.fadeD = M.visualMinD(), config.v.visualFade_m
+      impostors.minD, impostors.fadeD, impostors.minCw = M.visualMinD(), config.v.visualFade_m, S.playerCw
       diag.run('impostors', impostors.update, S.W, cam, S.playerCw, S.night, S.puppetSet, S.W.t)
     end
   else

@@ -51,6 +51,33 @@ function S.full_mode_holds_before_it_flips()
   config.v.fullMinLanes = need0
 end
 
+-- the near edge on the player's side follows the farthest game car ahead of him, inside the floor and the max
+function S.visual_edge_follows_the_game_cars_ahead()
+  local main = require('hwTraffic/main')
+  local S2, v = main.S, config.v
+  S2.player, S2.playerCw, S2.onCorridor, S2.full = { s = 1000 }, 'a', true, false
+  worldtraffic.guests = {}
+  T.eq(main.visualMinTarget(), v.visualMinFloor_m, 'no game car ahead: the floor')
+  worldtraffic.guests[1] = { cwId = 'a', car = { s = 1300 } }
+  worldtraffic.guests[2] = { cwId = 'a', car = { s = 900 } }          -- behind him
+  worldtraffic.guests[3] = { cwId = 'b', car = { s = 1450 } }         -- the oncoming side
+  T.eq(main.visualMinTarget(), 300 + v.visualAfterGame_m, 'just past the farthest game car ahead on his side')
+  worldtraffic.guests[4] = { cwId = 'a', car = { s = 1900 } }
+  T.eq(main.visualMinTarget(), v.visualMinDist_m, 'never past the max')
+  S2.visMinD = nil
+  main.updateVisualMin(0.1)
+  T.eq(S2.visMinD, v.visualMinDist_m, 'starts at the target')
+  worldtraffic.guests[4] = nil
+  main.updateVisualMin(1)
+  T.eq(S2.visMinD, v.visualMinDist_m - v.visualMinRate_ms, 'moves in at the rate, not at once')
+  T.eq(main.visualMinD(), S2.visMinD, 'drawn from there')
+  S2.full = true
+  main.updateVisualMin(1)
+  T.eq(main.visualMinD(), nil, 'full mode: no edge')
+  worldtraffic.guests = {}
+  S2.player, S2.playerCw, S2.onCorridor, S2.full, S2.visMinD = nil, nil, false, false, nil
+end
+
 function S.budget_parks_one_at_a_time()
   local v = { worldParkCool_s = 0.5 }
   T.eq(worldtraffic.parkAllowed(v, 10, nil), 1, 'nothing parked yet: one')
@@ -123,10 +150,14 @@ function S.visual_corridor_leaves_the_road_to_the_game_on_fake_engine()
   T.eq(boundLate, 0, 'visual: no soft body bound')
   T.ok(not worldtraffic.parked[behind.id] and inserted >= 1, 'visual: the parked game car went back to the game')
   T.eq(main.uiState().full, false, 'the Traffic tab shows visual')
+  -- back onto our lanes, hidden far behind: visual mode never parks it (pinned into the model when near)
+  behind.pos, behind.dir, behind.vel = vec3(1.8, -1500, 0.5), vec3(0, 1, 0), vec3(0, 27, 0)
+  run(60 * 40 + 1, 60 * 43)
+  T.ok(not worldtraffic.parked[behind.id], 'visual: a game car on our lanes is not parked')
   main.unloadCorridor(true)
   T.eq(main.S.onCorridor, false, 'unloaded: the player is on no highway')
   T.eq(main.S.playerCw, nil, '... and on no carriageway')
-  run(60 * 40 + 1, 60 * 41)
+  run(60 * 43 + 1, 60 * 44)
   T.eq(worldtraffic.target, worldtraffic.worldTarget(config.v, false, 0), 'unloaded: the game gets its off-highway share')
   for name, t in pairs(require('hwTraffic/diag').timers) do T.eq(t.errors or 0, 0, 'no errors in ' .. name) end
   T.ok(real ~= nil)

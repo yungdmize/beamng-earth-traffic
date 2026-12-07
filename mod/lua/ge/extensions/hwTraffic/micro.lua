@@ -185,11 +185,28 @@ local function laneEndAhead(ms, lane, s, range)
   return nil
 end
 
+-- (our build) a driver's desired speed at s: v0f x the posted limit x overPosted (free flow runs a little over the
+-- limit), never more than overMax_kmh over the limit. Was v0f x vf / 1.1, a leftover from when vf was posted x 1.1:
+-- with vf at posted x 1.04 (and capped at vf_kmh x 1.15 = 124 km/h) a v0f 1 driver ran 104 on a 110 road and 113 on
+-- a 130 one, while Traffic driver styles' normal ones (v0f 1.19) ran +25 km/h where the limit was low.
+function M.postedAt(cw, s)
+  local c = cw.cells
+  local i = cellOf(cw, s)
+  local p = c.posted and c.posted[i]
+  return p or (c.vf[i] or c.vf[1]) / config.v.overPosted
+end
+function M.desiredV(cw, s, v0f)
+  local v = config.v
+  local posted = M.postedAt(cw, s)
+  local v0 = (v0f or 1) * posted * v.overPosted
+  local over = v.overMax_kmh
+  if over and over >= 0 then v0 = min(v0, posted + over / 3.6) end
+  return v0
+end
+
 local function v0At(ms, d)
   if d.slowV then return d.slowV end
-  local cw = ms.cw
-  local vf = cw.cells.vf[cellOf(cw, d.s)] or cw.cells.vf[1]
-  local v0 = d.v0f * vf / 1.1          -- cells carry posted * 1.1; v0f spreads drivers around the posted speed
+  local v0 = M.desiredV(ms.cw, d.s, d.v0f)
   for _, b in ipairs(ms.blocks) do
     if d.lane ~= b.lane and d.s > b.s0 - 150 and d.s < b.s1 + 50 then return v0 * 0.7 end   -- rubbernecking
   end
@@ -298,6 +315,19 @@ local function exitRamp(ms, d)
   return ms.cw.ramps[d.exitJ]
 end
 
+-- (our build, Traffic driver styles' passing rule) a car with someone much faster closing on it in its own lane
+-- (holdFaster_kmh or more, within holdGap_m + holdLead_s of closing) does not pull out to pass: that one is about to
+-- pass himself, and both pulling out at once is the crash (the player at 183 km/h, in game 2026-11-30 16:48)
+function M.fasterBehind(ms, d, lane, by)
+  local v = config.v
+  local _, f = neigh(by[lane], d.s, d)
+  if not f then return false end
+  local closing = (f.v or 0) - (d.v or 0)
+  if closing < (v.holdFaster_kmh or 15) / 3.6 then return false end
+  local gap = d.s - d.len - f.s
+  return gap < (v.holdGap_m or 30) + closing * (v.holdLead_s or 6)
+end
+
 local function mobil(ms, d, by)
   local v = config.v
   if d.slowV or d.pinned or d.lcT then return end
@@ -315,6 +345,7 @@ local function mobil(ms, d, by)
     local ok = laneOK(ms, nl, d.s)
     -- no going back to the lane just left (discretionary changes only): stops the left-right-left weave
     if ok and not urgent and d.lcPrevLane == nl and ms.t - (d.lcAt or -1e9) < v.lcNoReturn_s then ok = false end
+    if ok and not urgent and cur >= 0 and nl > cur and M.fasterBehind(ms, d, cur, by) then ok = false end
     local rz = nl == -1 and rampZone(ms.cw, d.s)
     if nl == -1 and (not rz or rz.kind ~= 'off' or not ex or rz ~= ex) then ok = false end
     -- (not past our own zone's end, 40 m past the diverge: where a zone grew onto the game's ramp, that runs off over

@@ -97,7 +97,32 @@ function M.newCar(r, truck)
   c.color = paints.rgb(c.paint)
   -- another mod's driver on top (tdscompat.styleCar, set while Traffic driver styles is on); its own RNG, not r
   if M.styler and not truck then M.styler(c) end
+  if not truck then M.mixReckless(c) end
   return c
+end
+
+-- (our build) reckless drivers mixed in on top (config.v.recklessExtra of the cars that are not reckless already),
+-- with or without Traffic driver styles: its reckless terms (styles.lua S.MODEL.reckless): desired speed 1.15-1.30 x
+-- the limit by aggression (micro.desiredV caps it at the limit + overMax_kmh), 0.7 x the time gap, politeness 0.05,
+-- no pull to the right (some keep left), and the game AI's aggression 0.55-0.72 for its soft body. Its own RNG.
+M.RECKLESS = { aggression = { 0.55, 0.72 }, over = { 1.15, 1.30 }, T = 0.7, politeness = 0.05, keepLeft = 0.3 }
+function M.mixReckless(c)
+  local share = config.v.recklessExtra or 0
+  if share <= 0 or (c.tds and c.tds.style == 'reckless') then return false end
+  local r = M.rng((c.id or 0) * 104729 + 31)
+  if r() >= share then return false end
+  local R = M.RECKLESS
+  local u = r()
+  local aggr = R.aggression[1] + (R.aggression[2] - R.aggression[1]) * u
+  local keepLeft = r() < R.keepLeft
+  c.v0f = (R.over[1] + (R.over[2] - R.over[1]) * u) / config.v.overPosted * (config.v.v0_ms / 30)
+  if c.T then c.T = math.max(0.6, c.T * R.T) end
+  c.politeness, c.keepRight = R.politeness, keepLeft and -0.2 or 0
+  c.tds = { style = 'reckless', aggression = aggr, ours = true,
+    d = { style = 'reckless', aggression = aggr, keepLeft = keepLeft, lanePref = keepLeft and 1 or 0.5 } }
+  M.stats = M.stats or {}
+  M.stats.reckless = (M.stats.reckless or 0) + 1
+  return true
 end
 
 -- The player (or any pinned real vehicle) as a model car: never moved by the model, others react to it.

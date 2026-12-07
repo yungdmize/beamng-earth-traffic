@@ -97,7 +97,8 @@ function M.styleCar(c)
   local okM, m = pcall(a.model, d)
   if not (okM and type(m) == 'table') then return false end
   local v = config.v
-  if tonumber(m.v0f) then c.v0f = m.v0f * (v.v0_ms / 30) end
+  -- (our build) their v0f is a share of the limit; micro.desiredV multiplies by overPosted, so it comes off here
+  if tonumber(m.v0f) then c.v0f = m.v0f / v.overPosted * (v.v0_ms / 30) end
   if tonumber(m.T) and c.T then c.T = math.max(M.MIN_T_S, c.T * m.T) end
   c.politeness, c.keepRight = tonumber(m.politeness), tonumber(m.keepRight)
   c.tds = { style = d.style, aggression = tonumber(d.aggression), d = d }

@@ -77,7 +77,7 @@ function M.buildCarriageway(spec)
   local lanesAt, speedAt = perPoint('lanes', 3), perPoint('speed_kmh', v.vf_kmh)
   local nCells = math.max(1, math.floor(line.length / v.cell_m + 0.5))
   local cl = line.length / nCells
-  cw.cells = { n = nCells, len = cl, lanes = {}, vf = {}, cap = {}, kj = {}, w = {}, s0 = {}, bneck = {} }
+  cw.cells = { n = nCells, len = cl, lanes = {}, vf = {}, posted = {}, cap = {}, kj = {}, w = {}, s0 = {}, bneck = {} }
   local c = cw.cells
   for i = 1, nCells do
     local s0, s1 = (i - 1) * cl, i * cl
@@ -86,6 +86,7 @@ function M.buildCarriageway(spec)
     for k = 0, 4 do lmin = math.min(lmin, lanesAt(s0 + (s1 - s0) * k / 4)) end
     c.lanes[i] = math.max(1, lmin)
     c.vf[i] = math.min(speedAt((s0 + s1) / 2) * v.overPosted, v.vf_kmh * 1.15) / 3.6   -- m/s; drivers run over posted
+    c.posted[i] = speedAt((s0 + s1) / 2) / 3.6                                      -- (our build) the limit itself, m/s
     c.cap[i] = v.capacity_vhl / 3600                                                -- veh/s/lane
     c.kj[i] = v.jamDensity_vkl / 1000                                               -- veh/m/lane
     c.w[i] = v.waveSpeed_kmh / 3.6

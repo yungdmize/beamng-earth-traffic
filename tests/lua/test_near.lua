@@ -399,6 +399,8 @@ function S.z_lod0_runs_on_fake_engine()
     __index = function(t, k) if allowedNil[k] then return nil end; error('undefined global read: ' .. tostring(k), 2) end,
   })
   main.onExtensionLoaded()
+  -- (our build: after the saved config is read; the swap count is noisy, the reckless mix-in has test_ours_drivers)
+  config.v.recklessExtra = 0
   E.player = E.newVehicle(vec3(1.8, 0, 0.5), vec3(0, 1, 0), 27)
   E.spawnTraffic(12)
   local maxNear, sawNear, sawBoth = 0, 0, false

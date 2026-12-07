@@ -325,7 +325,7 @@ function M.update(ctx)
           seen[id] = true
           local w = M.watch[id]
           if not w then w = { since = t }; M.watch[id] = w end
-          if t - w.since >= v.worldOnHighway_s and hidden then
+          if not ctx.noPark and t - w.since >= v.worldOnHighway_s and hidden then
             park(id, veh, 'highway')                -- on our highway and nobody sees it: gone for good while here
             M.stats.respawned = M.stats.respawned + 1
             parked = true

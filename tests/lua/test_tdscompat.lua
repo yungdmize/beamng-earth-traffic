@@ -165,6 +165,7 @@ end
 
 function S.no_mod_no_change()
   cleanup()
+  config.v.recklessExtra = 0          -- (our build: our own reckless mix-in, test_ours_drivers)
   tdscompat.update()
   T.ok(cars.styler == nil, 'no styler without their mod')
   local a = make(20)
@@ -175,6 +176,7 @@ function S.no_mod_no_change()
 end
 
 function S.their_drivers_on_model_cars()
+  config.v.recklessExtra = 0
   local on = { v = true }
   fakeTds(on)
   tdscompat.update()
@@ -196,7 +198,8 @@ function S.their_drivers_on_model_cars()
       seen[c.tds.style] = true
       T.ok(c.T >= tdscompat.MIN_T_S, 'time gap floored')
       T.ok(c.politeness ~= nil and c.keepRight ~= nil, 'MOBIL terms per car')
-      local want = ({ calm = 0.95, normal = 1.1, reckless = 1.25 })[c.tds.style] * (config.v.v0_ms / 30)
+      -- (our build: their share of the limit, over overPosted, which micro.desiredV multiplies back in)
+      local want = ({ calm = 0.95, normal = 1.1, reckless = 1.25 })[c.tds.style] / config.v.overPosted * (config.v.v0_ms / 30)
       T.near(c.v0f, want, 1e-9, 'desired speed from their model')
     end
   end

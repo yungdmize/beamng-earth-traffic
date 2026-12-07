@@ -1043,7 +1043,7 @@ function M.route(e, cw, force)
   e.wpPos = wpPos
   local names = {}
   for i, n in ipairs(wps) do names[i] = string.format('%q', n) end
-  local v0 = (car.v0f or 1) * cw.cells.vf[math.max(1, math.min(cw.cells.n, math.floor(car.s / cw.cells.len) + 1))] / 1.1
+  local v0 = micro.desiredV(cw, car.s, car.v0f)             -- (our build: the limit + at most overMax_kmh)
   local mode = config.t.realDrive or 'traffic'
   e.driveMode = mode
   local aggr = tdscompat.aggression(car) or config.v.aiAggression   -- (its driver's, with Traffic driver styles on)
@@ -1339,7 +1339,7 @@ function M.updateBound(e, ms, by, steerNow)
       if nl >= 0 and by[nl] then a = math.min(a, micro.accIn(ms, car, nl, car.s, car.v, by)) end
     end
     if T0 and s00 then car.T, car.s0 = T0, s00 end
-    local v0 = (car.v0f or 1) * cw.cells.vf[math.max(1, math.min(cw.cells.n, math.floor(car.s / cw.cells.len) + 1))] / 1.1
+    local v0 = micro.desiredV(cw, car.s, car.v0f)
     -- 2026-12-03 (stall-i405 runs 20261203_132929 / _135242: a car stood at 0 km/h for minutes on an empty road and
     -- the queue behind it with it): from a stop, v + a * 1 s is 0.5-0.8 m/s, a limit the game AI does not pull away
     -- at, and the 0.5 m/s dead-band never sent a higher one. Below 3 m/s the target looks 3 s ahead (IDM a is
