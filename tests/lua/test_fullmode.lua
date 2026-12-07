@@ -1,0 +1,135 @@
+-- (our build) the full mod only on wide roads: at least fullMinLanes lanes on the player's side (main.wideAt);
+-- narrower corridors are visual (no soft bodies, the game's traffic keeps the road, model cars only far off).
+-- Also: unloading the corridor leaves the player on no highway (a stale onCorridor held every game car parked).
+local config = require('hwTraffic/config')
+local worldtraffic = require('hwTraffic/worldtraffic')
+
+local S = {}
+
+function S.wide_only_with_enough_lanes_round_the_player()
+  local main = require('hwTraffic/main')
+  local v = config.v
+  local need0 = v.fullMinLanes
+  v.fullMinLanes = 3
+  T.ok(main.wideAt(T.straightCorridor(4000, 3, {}), 1000), 'three lanes a side: full')
+  T.ok(main.wideAt(T.straightCorridor(4000, 4, {}), 1000), 'four lanes a side: full')
+  T.ok(not main.wideAt(T.straightCorridor(4000, 2, {}), 1000), 'two lanes a side: visual')
+  -- a short added lane (on-ramp) on a two-lane road does not make it wide
+  local cw = T.straightCorridor(4000, 2, {})
+  local cells = cw.cells
+  local k = math.floor(1100 / cells.len) + 1
+  cells.lanes[k] = 3
+  T.ok(not main.wideAt(cw, 1000), 'one three-lane cell on a two-lane road: still visual')
+  -- a three-lane road with a short two-lane pinch stays full
+  cw = T.straightCorridor(4000, 3, {})
+  cw.cells.lanes[math.floor(1100 / cw.cells.len) + 1] = 2
+  T.ok(main.wideAt(cw, 1000), 'one two-lane cell on a three-lane road: still full')
+  v.fullMinLanes = 0
+  T.ok(main.wideAt(T.straightCorridor(4000, 1, {}), 1000), 'fullMinLanes 0: always full')
+  v.fullMinLanes = need0
+end
+
+function S.full_mode_holds_before_it_flips()
+  local main = require('hwTraffic/main')
+  local S2 = main.S
+  local cw2, cw3 = T.straightCorridor(4000, 2, {}), T.straightCorridor(4000, 3, {})
+  local need0 = config.v.fullMinLanes
+  config.v.fullMinLanes, config.v.fullHold_s = 3, 4
+  S2.cor = { cways = { a = cw3 } }
+  S2.onCorridor, S2.playerCw, S2.player, S2.full, S2.fullCw = true, 'a', { s = 1000 }, nil, nil
+  T.eq(main.updateFull(0), true, 'a new carriageway decides at once')
+  S2.cor.cways.a = cw2
+  T.eq(main.updateFull(1), true, 'narrow for 0 s: still full')
+  T.eq(main.updateFull(4), true, 'narrow for 3 s: still full')
+  T.eq(main.updateFull(5.1), false, 'narrow for 4 s: visual')
+  T.eq(main.visualMinD(), config.v.visualMinDist_m, 'visual: model cars only from visualMinDist_m')
+  S2.cor.cways.b = cw3
+  S2.playerCw = 'b'
+  T.eq(main.updateFull(5.2), true, 'onto another, wide carriageway: full at once')
+  T.eq(main.visualMinD(), nil, 'full: drawn from the player on')
+  S2.cor, S2.onCorridor, S2.playerCw, S2.player, S2.full, S2.fullCw = nil, false, nil, nil, false, nil
+  config.v.fullMinLanes = need0
+end
+
+function S.budget_parks_one_at_a_time()
+  local v = { worldParkCool_s = 0.5 }
+  T.eq(worldtraffic.parkAllowed(v, 10, nil), 1, 'nothing parked yet: one')
+  T.eq(worldtraffic.parkAllowed(v, 10.2, 10), 0, '0.2 s after the last: none')
+  T.eq(worldtraffic.parkAllowed(v, 10.5, 10), 1, '0.5 s after: one again')
+  T.eq(worldtraffic.parkAllowed({ worldParkCool_s = 0 }, 10.1, 10), math.huge, 'cool 0: no limit')
+end
+
+-- the fake engine (engine_stub: a divided highway along +y): one game car on our northbound lanes far behind the
+-- player (hidden). Wide: it is parked. Narrowed to two lanes (visual): no soft body is bound, the game car is handed
+-- back, and the player's state goes with the corridor when it is unloaded.
+function S.visual_corridor_leaves_the_road_to_the_game_on_fake_engine()
+  local E = require('engine_stub')
+  config.t.autoLoad = false
+  config.t.worldTraffic = true
+  local main = require('hwTraffic/main')
+  local real = require('hwTraffic/real')
+  local list, state, inserted = {}, 'off', 0
+  local behind
+  gameplay_traffic.getState = function() return state end
+  gameplay_traffic.getTrafficList = function() return list end
+  gameplay_traffic.setupTraffic = function()
+    behind = E.newVehicle(vec3(1.8, -2500, 0.5), vec3(0, 1, 0), 27)
+    list[#list + 1] = behind.id
+    state = 'on'
+  end
+  gameplay_traffic.setActiveAmount = function() end
+  gameplay_traffic.insertTraffic = function(id) list[#list + 1] = id; inserted = inserted + 1 end
+  gameplay_traffic.forceTeleport = function(id) E.vehicles[id].pos = vec3(600, 3000, 0.5) end
+  gameplay_traffic.removeTraffic = function(id)
+    for i, x in ipairs(list) do if x == id then table.remove(list, i); break end end
+  end
+  gameplay_traffic.deactivate = function() state = 'off' end
+  gameplay_traffic.deleteVehicles = function() list = {} end
+  config.v.fullMinLanes = 0                -- wide first, whatever the stub's lane count
+  main.onExtensionLoaded()
+  E.player = E.newVehicle(vec3(1.8, 0, 0.5), vec3(0, 1, 0), 27)
+  local function run(from, to, each)
+    for f = from, to do
+      E.frame = f
+      for _, veh in pairs(E.vehicles) do
+        if veh.active then
+          if veh ~= E.player and veh.ai == 'path' and veh.aiSpeed then veh.vel = veh.dir * math.min(veh.aiSpeed, 40) end
+          veh.pos = veh.pos + veh.vel * E.dt
+        end
+      end
+      if f == 30 then T.ok(main.buildHere(8000, 3000), 'corridor built: ' .. tostring(main.S.status)) end
+      main.onUpdate(E.dt, E.dt, E.dt)
+      if each then each(f) end
+    end
+  end
+  run(1, 60 * 20)
+  T.ok(main.S.onCorridor and main.S.full, 'on the corridor, full mode')
+  T.ok(worldtraffic.parked[behind.id], 'full: the hidden game car on our lanes is parked')
+  -- every cell of the player's carriageway down to two lanes: visual after fullHold_s
+  config.v.fullMinLanes = 3
+  for _, id in ipairs(main.S.cor.order) do
+    local cells = main.S.cor.cways[id].cells
+    for i = 1, cells.n do cells.lanes[i] = math.min(cells.lanes[i], 2) end
+  end
+  local boundLate = 0
+  run(60 * 20 + 1, 60 * 40, function(f)
+    if f > 60 * 30 then
+      local n = 0
+      for _ in pairs(main.S.T.real) do n = n + 1 end
+      boundLate = math.max(boundLate, n)
+    end
+  end)
+  T.ok(main.S.onCorridor and not main.S.full, 'still on the corridor, visual now')
+  T.eq(boundLate, 0, 'visual: no soft body bound')
+  T.ok(not worldtraffic.parked[behind.id] and inserted >= 1, 'visual: the parked game car went back to the game')
+  T.eq(main.uiState().full, false, 'the Traffic tab shows visual')
+  main.unloadCorridor(true)
+  T.eq(main.S.onCorridor, false, 'unloaded: the player is on no highway')
+  T.eq(main.S.playerCw, nil, '... and on no carriageway')
+  run(60 * 40 + 1, 60 * 41)
+  T.eq(worldtraffic.target, worldtraffic.worldTarget(config.v, false, 0), 'unloaded: the game gets its off-highway share')
+  for name, t in pairs(require('hwTraffic/diag').timers) do T.eq(t.errors or 0, 0, 'no errors in ' .. name) end
+  T.ok(real ~= nil)
+end
+
+return S

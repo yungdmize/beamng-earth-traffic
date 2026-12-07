@@ -68,6 +68,13 @@ function M.worldTarget(v, onHighway, ourNeed)
   return math.max(0, math.min(most, cap - (ourNeed or 0)))
 end
 
+-- (our build) how many game cars the budget may park now: one per worldParkCool_s (all when it is 0 or unset)
+function M.parkAllowed(v, t, lastT)
+  local cool = v.worldParkCool_s or 0
+  if cool <= 0 then return math.huge end
+  return (t - (lastT or -math.huge) >= cool) and 1 or 0
+end
+
 -- How many soft bodies the mod may have bound: what the game's active cars leave of the cap, at most realSlots.
 function M.ourCap(v, worldActive)
   return math.max(0, math.min(v.realSlots, (v.physicsCap or 10) - (worldActive or 0)))
@@ -355,16 +362,21 @@ function M.update(ctx)
       if x.theirs ~= y.theirs then return not x.theirs end
       return x.d > y.d
     end)
-    local over = #actives - want
+    -- (our build) one at a time, worldParkCool_s apart: the road round the player is not emptied in one update while
+    -- our soft bodies are still on their way (10 game cars parked at once, hw active 0 of 6, 2026-12-07)
+    local over = math.min(#actives - want, M.parkAllowed(v, t, M.parkT))
     local keep = {}
     for _, x in ipairs(actives) do
-      if over > 0 and x.hidden then park(x.id, x.veh, 'budget'); over = over - 1 else keep[#keep + 1] = x end
+      if over > 0 and x.hidden then park(x.id, x.veh, 'budget'); over = over - 1; M.parkT = t else keep[#keep + 1] = x end
     end
     actives = keep
   elseif #actives < want and not ctx.onHighway and t - (M.unparkT or -math.huge) >= v.worldUnparkCool_s then
-    -- away from our highways only (on one, a car handed back would be respawned near the player, onto it too)
+    -- away from our highways only (on one, a car handed back would be respawned near the player, onto it too);
+    -- (our build) every one that fits the budget and stands out of sight, not one per 3 s
+    local room = want - #actives
     for id in pairs(M.parked) do
-      if unpark(id, cam) then M.unparkT = t; break end
+      if room <= 0 then break end
+      if unpark(id, cam) then M.unparkT = t; room = room - 1 end
     end
   end
   followHanded(cam)

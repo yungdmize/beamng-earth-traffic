@@ -177,6 +177,12 @@ function M.update(W, cam, playerCw, night, puppetSet, t)
   local function draw(x, y, z, dx, dy, d, len, width, sc)
     sc = sc or 1
     if d > fadeFrom then sc = sc * math.max(0, (range - d) / (range - fadeFrom)) end
+    -- (our build) visual mode (main.visualMinD): nothing nearer than minD, faded in over fadeD past it
+    if M.minD then
+      if d < M.minD then return end
+      local fd = M.fadeD or 0
+      if fd > 0 and d < M.minD + fd then sc = sc * (d - M.minD) / fd end
+    end
     if sc < 0.05 then return end
     if not visible(x, y, d) then culled = culled + 1; return end
     inView = inView + 1

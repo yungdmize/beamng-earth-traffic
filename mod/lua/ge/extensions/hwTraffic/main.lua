@@ -518,6 +518,9 @@ function M.unloadCorridor(quiet)
   nearmodels.hideAll()
   fade.reset()
   S.cor, S.W, S.T, S.player, S.puppetSet, S.nearSet, S.lod1Set, S.farSet = nil, nil, tiers.new(), nil, {}, {}, {}, {}
+  -- (our build) the player is on no highway once there is none: a stale onCorridor kept the game's traffic held at
+  -- worldNearHighway and every parked game car parked (no traffic at all on a 50 km/h road, 2026-12-07)
+  S.onCorridor, S.playerCw, S.full, S.fullCw, S.fullSince = false, nil, false, nil, nil
   if quiet then S.status = 'corridor unloaded' else msg('corridor unloaded') end
 end
 
@@ -676,6 +679,46 @@ local function locatePlayer()
   return veh
 end
 
+-- (our build) full mod or visual only: the share of cells round the player with at least fullMinLanes lanes on his
+-- carriageway (pure, tested). True when fullMinLanes is 0.
+function M.wideAt(cw, s)
+  local v = config.v
+  local need = v.fullMinLanes or 0
+  if need <= 0 then return true end
+  local cells = cw and cw.cells
+  if not (cells and cells.n and cells.n > 0) then return false end
+  local a = math.max(1, math.floor((s - v.fullBack_m) / cells.len) + 1)
+  local b = math.min(cells.n, math.floor((s + v.fullAhead_m) / cells.len) + 1)
+  local yes, n = 0, 0
+  for i = a, b do
+    n = n + 1
+    if (cells.lanes[i] or 0) >= need then yes = yes + 1 end
+  end
+  return n > 0 and yes / n >= (v.fullShare or 0.6)
+end
+
+-- S.full with a hold: a new carriageway decides at once, the same one only after fullHold_s the other way
+function M.updateFull(now)
+  if not (S.onCorridor and S.playerCw and S.cor and S.player) then return S.full end
+  local want = M.wideAt(S.cor.cways[S.playerCw], S.player.s)
+  if S.fullCw ~= S.playerCw or S.full == nil then
+    S.fullCw, S.fullSince = S.playerCw, nil
+    if want ~= S.full then diag.event('fullMode', { full = want, cw = S.playerCw, at = 'carriageway' }) end
+    S.full = want
+  elseif want == S.full then
+    S.fullSince = nil
+  else
+    S.fullSince = S.fullSince or now
+    if now - S.fullSince >= (config.v.fullHold_s or 0) then
+      S.full, S.fullSince = want, nil
+      diag.event('fullMode', { full = want, cw = S.playerCw, s = S.player.s })
+    end
+  end
+  return S.full
+end
+-- the mod's own highway here: on a corridor and in full mode
+local function hwHere() return S.onCorridor and S.full end
+
 -- micro window centres per carriageway: the player's s on its own; the projection on the others when near
 M.CAM_FAR_M = 450           -- the camera this far from the player takes the micro window with it (#67)
 M.CAM_BACK_M = 300          -- and gives it back under this
@@ -808,8 +851,8 @@ local function stepWorld(now)
   for _ in pairs(T.real) do nReal = nReal + 1 end
   local pv = world.playerVehicle()
   worldtraffic.update({
-    W = S.W, cor = S.W and S.cor or nil, onHighway = S.onCorridor,
-    ourNeed = S.onCorridor and math.max(nReal, T.nWant or 0) or nReal,
+    W = S.W, cor = S.W and hwHere() and S.cor or nil, onHighway = hwHere(),
+    ourNeed = hwHere() and math.max(nReal, T.nWant or 0) or nReal,
     ownVid = function(id) return real.byVid[id] ~= nil or real.byTrailer[id] ~= nil end,
     playerVid = pv and pv:getID() or nil,
     cam = world.camera(),
@@ -839,11 +882,11 @@ local function stepTiers(cam, now)
       return not navgap.hasRunwayAt(cw, c.s, req)
     end,
     freeSlots = math.min(standby + parked, math.max(0, config.v.realSlots - onRoad)),
-    player = S.onCorridor and { car = S.player, cw = S.playerCw, x = S.playerX, y = S.playerY, dx = S.playerDx,
+    player = hwHere() and { car = S.player, cw = S.playerCw, x = S.playerX, y = S.playerY, dx = S.playerDx,
       dy = S.playerDy, onCorridor = true, lat = S.playerMotion.lat, vs = S.playerMotion.vs, vl = S.playerMotion.vl,
       omega = S.playerMotion.omega, omegaT = S.playerMotion.omegaT, headSign = S.playerMotion.headSign,
       wvx = S.playerVx, wvy = S.playerVy, z = S.playerZ } or nil }
-  if not real.taken then ctx.freeSlots = 0 end
+  if not real.taken or not hwHere() then ctx.freeSlots = 0 end
   -- the physics budget shared with the game's traffic off the highways (worldtraffic.lua)
   if worldOn() then
     local nReal = 0
@@ -941,12 +984,20 @@ real.onBindFailed = function(car, err)
   end
 end
 
+-- (our build) the nearest model cars drawn: nil in full mode or off the corridor
+function M.visualMinD()
+  if S.onCorridor and not S.full then return config.v.visualMinDist_m end
+  return nil
+end
+
 local function stepPuppets(cam, dt)
   S.puppetT = S.puppetT + dt
   if S.puppetT >= 0.2 then
     S.puppetT = 0
     local list = {}
     local nUnbuilt = 0
+    local minD = M.visualMinD()
+    local minD2 = minD and minD * minD
     for _, id in ipairs(S.cor.order) do
       local ms = S.W.mic[id]
       local cwU = S.cor.cways[id]
@@ -957,7 +1008,10 @@ local function stepPuppets(cam, dt)
         if c.unbuilt then nUnbuilt = nUnbuilt + 1 end
         if not c.pinned and not c.gaveWay and not c.unbuilt then
           local x, y, z = micro.pose(ms, c, S.W.alpha)
-          list[#list + 1] = { car = c, cwId = id, x = x, y = y, z = c.zDraw or z }
+          -- (our build) visual mode: the game's traffic has the road round the player, model cars only far ahead
+          if not minD2 or (x - cam.x) ^ 2 + (y - cam.y) ^ 2 >= minD2 then
+            list[#list + 1] = { car = c, cwId = id, x = x, y = y, z = c.zDraw or z }
+          end
         end
       end
     end
@@ -1087,7 +1141,7 @@ local function update(dtReal, dtSim)
   local now = world.now()
   local cam = world.camera()
   S.frame = S.frame + 1
-  if not S.W then return cam end
+  if not S.W then S.onCorridor, S.playerCw = false, nil; return cam end
   if world.rebasing() then return cam end
   local tg = config.t
   if not S.nightT or now - S.nightT > 1 then          -- the sky the player sees (world.skyNight), once a second
@@ -1096,6 +1150,7 @@ local function update(dtReal, dtSim)
     real.setNight(S.night)
   end
   diag.run('player', locatePlayer)
+  M.updateFull(now)
   -- a teleport (the player moved much further than his speed allows): the windows may fill at once (windowCentres)
   local pv = S.playerVeh
   if pv then
@@ -1142,7 +1197,7 @@ local function update(dtReal, dtSim)
         skipVid = function(id) return worldtraffic.parked[id] ~= nil end })
       obstacles.applyBlocks(S.W.mic, real.footprintLanes)
     end
-    real.update((S.onCorridor and real.taken) and config.v.standby or 0, S.T.candidates)
+    real.update((hwHere() and real.taken) and config.v.standby or 0, S.T.candidates)
     if config.t.nearTier then nearbuild.update(real.pool) end
     nearmodels.checkMaterials(real.pool)
     if config.t.nearTier then
@@ -1175,6 +1230,7 @@ local function update(dtReal, dtSim)
     if not tg.freezeTiers then diag.run('tiers', stepTiers, cam, now) end
     diag.run('puppets', stepPuppets, cam, dtReal)
     if tg.isolate == 'none' or tg.isolate == 'impostors' then
+      impostors.minD, impostors.fadeD = M.visualMinD(), config.v.visualFade_m
       diag.run('impostors', impostors.update, S.W, cam, S.playerCw, S.night, S.puppetSet, S.W.t)
     end
   else
@@ -1323,7 +1379,7 @@ function M.situation()
     speed_kmh = math.floor(playerSpeed() * 3.6 + 0.5),
     fps = (S.frameMs or 0) > 0 and math.floor(1000 / S.frameMs + 0.5) or nil,
     physics = n.real, models = n.near + n.puppet,
-    corridor = S.onCorridor and 'on a traffic highway' or (S.W and 'off the traffic highways' or 'no traffic loaded'),
+    corridor = S.onCorridor and (S.full and 'on a traffic highway' or 'on a narrow road (far cars only)') or (S.W and 'off the traffic highways' or 'no traffic loaded'),
     enabled = config.modEnabled and true or false,
     region = scrub.region(place), earth = earthV, data = dataRes(),
   }
@@ -1431,7 +1487,7 @@ function M.onUpdate(dtReal, dtSim, dtRaw)
     end
   end
   diag.run('worldtraffic', stepWorld, t)
-  if S.W and config.t.autoTakeover and not worldOn() and not real.gameTaken and S.onCorridor then
+  if S.W and config.t.autoTakeover and not worldOn() and not real.gameTaken and hwHere() then
     local gt = rawget(_G, 'gameplay_traffic')
     if gt and gt.getTrafficList and #(gt.getTrafficList() or {}) > 0 then real.takeover() end
   end
@@ -1550,6 +1606,7 @@ function M.setEnabled(on)
   if not on then
     teardown()
     S.cor, S.W, S.T, S.player, S.puppetSet, S.playerCw, S.onCorridor = nil, nil, tiers.new(), nil, {}, nil, false
+    S.full, S.fullCw, S.fullSince = false, nil, nil
     S.nearSet, S.lod1Set, S.farSet = {}, {}, {}
   end
   config.modEnabled = on
@@ -1686,6 +1743,7 @@ function M.uiState()
     version = config.VERSION, build = config.BUILD, drive = config.t.realDrive,
     enabled = config.modEnabled and true or false, status = S.status,
     onCorridor = S.onCorridor and true or false, corridor = S.cor and S.cor.name or nil,
+    full = (S.onCorridor and S.full) and true or false,
     cars = { real = n.real, near = n.near, puppets = n.puppet },
     near = { on = config.t.nearTier and true or false, built = nearbuild.stats.built + nearbuild.stats.cached,
       failed = nearbuild.stats.failed, objects = nearmodels.stats.objects, bad = nearmodels.stats.bad,

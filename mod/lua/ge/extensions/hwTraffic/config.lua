@@ -36,7 +36,18 @@ M.v = {
   worldAlongCos = 0.85,           -- ... when it heads along it (|cos| above this: not a bridge or a crossing road)
   worldOnHighway_s = 1.0,         -- ... for this long: then it is parked (out of the game's traffic) at a hidden moment
   worldRespawnDist_m = 150,       -- farther than this from the camera counts as hidden even in view
-  worldUnparkCool_s = 3,          -- away from our highways, one parked game car goes back to the game this often
+  worldUnparkCool_s = 0.4,        -- away from our highways, parked game cars go back to the game this often (all that fit)
+  worldParkCool_s = 0.5,          -- the budget parks one game car this often at most (no road emptied in one go)
+  -- (our build) the full mod (soft bodies, game cars kept off our lanes) only where the player's side has at least
+  -- fullMinLanes lanes over most of [s - fullBack_m, s + fullAhead_m]; elsewhere the corridor is visual: the game's
+  -- traffic keeps the road and model cars are drawn only from visualMinDist_m on (0 = always full)
+  fullMinLanes = 3,
+  fullBack_m = 150,
+  fullAhead_m = 450,
+  fullShare = 0.6,
+  fullHold_s = 4,                 -- the other mode must hold this long before it is taken (same carriageway)
+  visualMinDist_m = 500,          -- visual mode: model cars nearer than this are not drawn (faded over visualFade_m)
+  visualFade_m = 100,
   worldPinRange_m = 400,          -- a game car on our highway this close is pinned into our model (model cars follow it)
   -- 0.8.2 (owner: "be more picky about what cars are loaded near the player"): LOD 0 is the soft body's own
   -- look now, so a car goes soft body later (7 -> 4.5 s, busy 4 -> 3 s) and back sooner (9 -> 6 s): fewer
