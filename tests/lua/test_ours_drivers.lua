@@ -61,4 +61,19 @@ function S.no_pulling_out_with_a_faster_car_closing_behind()
   T.ok(not micro.fasterBehind({}, d, 0, by(nil)), 'nobody behind: go')
 end
 
+function S.labels_with_their_labels_on()
+  local tdscompat = require('hwTraffic/tdscompat')
+  T.ok(not tdscompat.labelsOn(), 'no add-on: no labels')
+  local st = { on = true, labels = false }
+  rawset(_G, 'trafficDriverStyles', { getSettings = function() return st end })
+  T.ok(not tdscompat.labelsOn(), 'their labels off: none')
+  st.labels = true
+  T.ok(tdscompat.labelsOn(), 'their labels on: ours too')
+  st.on = false
+  T.ok(not tdscompat.labelsOn(), 'their mod off: none')
+  rawset(_G, 'trafficDriverStyles', nil)
+  T.eq(tdscompat.labelText({ tds = { style = 'reckless' } }, 120.4, 100, 95.6), 'reckless  120 / 100  (96 km/h)  hw', 'text')
+  T.eq(tdscompat.labelText({}, 104, 100, 90), 'hw  104 / 100  (90 km/h)  hw', 'our own driver')
+end
+
 return S

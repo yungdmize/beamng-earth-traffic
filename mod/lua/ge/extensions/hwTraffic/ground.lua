@@ -192,7 +192,14 @@ local function fill(cw, p, i, from, dirn, now)
   local g
   if M.GRAPH then
     local gz = M.graphZ(x, y, zExp, ldx or 0, ldy or 0)
-    if gz and math.abs(gz - zExp) > M.GRAPH_DZ then
+    -- (our build, in game 2026-12-07 M-12: past a grown line's graph stretch the profile ran 1-4 m off the road, puppets
+    -- on the oncoming side drawn under it and thrown up onto the line's height where its stretch began.) Where the game
+    -- graph runs along the line here its height is the road's own (as on spec.lineZ), whatever the profile expected:
+    -- a ray within the narrow band round it, else the graph's height itself
+    if gz and math.abs(gz - zExp) <= M.GRAPH_DZ then
+      g = probe(x, y, gz, M.LINE_UP, M.LINE_DOWN) or gz
+      M.stats.graphLine = (M.stats.graphLine or 0) + 1
+    elseif gz then
       g = probe(x, y, gz, M.UP, M.DOWN)
       if g then
         M.stats.graphFix = (M.stats.graphFix or 0) + 1

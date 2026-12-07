@@ -144,4 +144,52 @@ function M.update()
   end
 end
 
+-- (our build) their "Labels over the cars" on: our model cars and soft bodies get the same kind of label (their colours),
+-- "style  wanted / limit  (speed)  hw", within LABEL_M of the camera, so our drivers can be told apart from theirs
+M.LABEL_M = 180
+M.COLORS = { calm = { 0.45, 0.85, 1 }, normal = { 0.6, 1, 0.5 }, reckless = { 1, 0.4, 0.3 } }
+function M.labelsOn()
+  local e = ext()
+  if not (e and type(e.getSettings) == 'function') then return false end
+  local ok, st = pcall(e.getSettings)
+  return ok and type(st) == 'table' and st.on ~= false and st.labels == true
+end
+function M.labelText(car, wantKmh, limitKmh, vKmh)
+  return string.format('%s  %d / %d  (%d km/h)  hw', car.tds and car.tds.style or 'hw', math.floor(wantKmh + 0.5),
+    math.floor(limitKmh + 0.5), math.floor(vKmh + 0.5))
+end
+function M.drawLabels(S, cam)
+  local dd = rawget(_G, 'debugDrawer')
+  if not (dd and S and S.W and cam and cam.x) or not M.labelsOn() then return 0 end
+  local micro = require('hwTraffic/micro')
+  local world = require('hwTraffic/world')
+  local r2, n = M.LABEL_M * M.LABEL_M, 0
+  for _, id in ipairs(S.W.cor.order) do
+    local ms = S.W.mic[id]
+    for _, c in ipairs(ms.cars) do
+      if not c.pinned and (c.tier == 'real' or (S.puppetSet and S.puppetSet[c])) then
+        local x, y, z, v = nil, nil, nil, c.v or 0
+        if c.tier == 'real' and c.vid then
+          local o = world.getObj(c.vid)
+          if o then
+            local p, vel = o:getPosition(), o:getVelocity()
+            x, y, z, v = p.x, p.y, p.z, math.sqrt(vel.x * vel.x + vel.y * vel.y)
+          end
+        else
+          x, y, z = micro.pose(ms, c, S.W.alpha)
+          z = c.zDraw or z
+        end
+        if x and (x - cam.x) ^ 2 + (y - cam.y) ^ 2 < r2 then
+          local col = M.COLORS[c.tds and c.tds.style] or { 0.85, 0.85, 0.85 }
+          local text = M.labelText(c, micro.desiredV(ms.cw, c.s, c.v0f) * 3.6, micro.postedAt(ms.cw, c.s) * 3.6, v * 3.6)
+          pcall(dd.drawTextAdvanced, dd, vec3(x, y, z + 2.2), String(text), ColorF(col[1], col[2], col[3], 1), true, false,
+            ColorI(0, 0, 0, 170))
+          n = n + 1
+        end
+      end
+    end
+  end
+  return n
+end
+
 return M

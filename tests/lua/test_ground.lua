@@ -86,6 +86,38 @@ function S.profile_takes_the_deck_the_road_graph_is_on()
   if not savedVec then vec3 = nil end
 end
 
+-- (our build, M-12 2026-12-07) past a grown line's graph stretch the profile carried a height 1-4 m off the road and
+-- the usual band let a ray on the median barrier (1.8 m up) "confirm" it. Where the game graph runs along the line,
+-- its height is the road's: the profile measures within the narrow band round it.
+function S.profile_follows_the_graph_height_within_a_few_metres()
+  local saved, savedVec, savedMap = rawget(_G, 'be'), rawget(_G, 'vec3'), rawget(_G, 'map')
+  be = { getSurfaceHeightBelow = function(_, p) if p.z >= 1.8 then return 1.8 end return 0 end }   -- barrier top / road
+  if not savedVec then vec3 = function(x, y, z) return { x = x, y = y, z = z } end end
+  local nodes = {}
+  for y = 0, 2000, 50 do nodes[y] = { pos = { x = 0, y = y, z = 0 } } end
+  map = { getMap = function() return { nodes = nodes } end,
+    findClosestRoad = function(p)
+      local a = math.max(0, math.min(1950, math.floor(p.y / 50) * 50))
+      return a, a + 50, 0
+    end }
+  local pts = {}
+  for y = 0, 2000, 50 do pts[#pts + 1] = { 0, y, 2 } end          -- the line's guessed heights: 2 m up
+  local cw = { id = 'B', line = geo.polyline(pts) }
+  ground.reset()
+  local i0 = ground.seed(cw, 1000, 2, 0)                           -- seeded on the guess
+  for _ = 1, 20 do ground.update(cw, i0, 600, 600, 0, 40) end
+  T.near(ground.at(cw, 1300), 0, 0.3, 'on the road the graph runs on, not on the barrier')
+  T.near(ground.at(cw, 700), 0, 0.3, 'behind too')
+  ground.GRAPH = false
+  ground.reset()
+  i0 = ground.seed(cw, 1000, 2, 0)
+  for _ = 1, 20 do ground.update(cw, i0, 600, 600, 0, 40) end
+  T.near(ground.at(cw, 1300), 1.8, 0.3, 'without the graph: the old behaviour (on the barrier)')
+  ground.GRAPH = true
+  be, map = saved, savedMap
+  if not savedVec then vec3 = nil end
+end
+
 -- 2026-12-04 drive (I-5 WA s 5400): a crossing road on an overpass is the closest graph edge under it; its height
 -- must not be taken (the profile jumped to the deck every remeasure and the cars with it)
 function S.profile_ignores_a_crossing_overpass_in_the_graph()

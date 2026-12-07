@@ -223,7 +223,8 @@ function M.update(W, cam, playerCw, night, puppetSet, t)
       elseif fadeT > 0 and c.lod2At then
         a = math.min(1, (nowR - c.lod2At) / fadeT)
       end
-      if a > 0 and not c.pinned and not c.gaveWay and c.tier ~= 'real' and c.tier ~= 'player' and (inSet or c.tier == 'micro') then
+      -- (our build) visual mode, the player's side: the window's few model cars are not drawn, the macro density is (2)
+      if a > 0 and not minOn and not c.pinned and not c.gaveWay and c.tier ~= 'real' and c.tier ~= 'player' and (inSet or c.tier == 'micro') then
         if not budgetLeft() then break end
         local x, y, z, dx, dy = micro.pose(ms, c, W.alpha)
         local d = math.sqrt((x - cam.x) ^ 2 + (y - cam.y) ^ 2)
@@ -253,7 +254,12 @@ function M.update(W, cam, playerCw, night, puppetSet, t)
         if not budgetLeft() then M.stats.capped = true; break end
         local any = false
         for _, i in ipairs({ i0 + step, i0 - step }) do
-          if i >= 1 and i <= c.n and (step > 0 or i == i0) and not (ms.wa and i >= ms.wa and i <= ms.wb) then
+          -- (our build) visual mode, the player's side: window cells drawn too, at the density of the macro cell just past
+          -- the window on that side (the window's own model cars give way to the game's and leave a gap past the edge)
+          local inWin = ms.wa and i >= ms.wa and i <= ms.wb
+          if i >= 1 and i <= c.n and (step > 0 or i == i0) and (not inWin or minOn) then
+            local j = i
+            if inWin then j = (i >= i0) and math.min(c.n, ms.wb + 1) or math.max(1, ms.wa - 1) end
             local sMid = (i - 0.5) * c.len
             local cx, cy = geo.sample(line, sMid, 0)
             local dc = math.sqrt((cx - cam.x) ^ 2 + (cy - cam.y) ^ 2)
@@ -265,9 +271,9 @@ function M.update(W, cam, playerCw, night, puppetSet, t)
               local lanes = c.lanes[i]
               -- a fixed per-cell offset instead of rounding: a quiet road (under half a car per cell) still shows
               -- its cars instead of none, and the count stays steady from frame to frame
-              local nf = st.k[i] * c.len + (i * GOLD) % 1
+              local nf = st.k[j] * c.len + (i * GOLD) % 1
               local n = math.floor(nf) + 1     -- the last one is scaled by the fraction: it grows in, not pops
-              local vC = st.v[i] or 0
+              local vC = st.v[j] or 0
               local ph = M.phase[st]
               if not ph then ph = {}; M.phase[st] = ph end
               ph[i] = ((ph[i] or 0) + dtPhase * vC / c.len) % 1

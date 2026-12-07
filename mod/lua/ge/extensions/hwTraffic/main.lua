@@ -1037,7 +1037,8 @@ local function stepPuppets(cam, dt)
           local x, y, z = micro.pose(ms, c, S.W.alpha)
           -- (our build) visual mode: the game's traffic has the road round the player, model cars only far ahead
           -- (the oncoming side is drawn all the way in: its speed is hard to read anyway, owner 2026-12-07)
-          if not minD2 or id ~= S.playerCw or (x - cam.x) ^ 2 + (y - cam.y) ^ 2 >= minD2 then
+          -- (his side in visual mode: none at all, impostors.lua draws the macro density there from the edge on)
+          if not minD2 or id ~= S.playerCw then
             list[#list + 1] = { car = c, cwId = id, x = x, y = y, z = c.zDraw or z }
           end
         end
@@ -1261,6 +1262,7 @@ local function update(dtReal, dtSim)
     if tg.isolate == 'none' or tg.isolate == 'impostors' then
       impostors.minD, impostors.fadeD, impostors.minCw = M.visualMinD(), config.v.visualFade_m, S.playerCw
       diag.run('impostors', impostors.update, S.W, cam, S.playerCw, S.night, S.puppetSet, S.W.t)
+      diag.run('labels', tdscompat.drawLabels, S, cam)       -- (our build: with their labels on)
     end
   else
     -- nothing drawn while the heights are unknown (the model runs on)
