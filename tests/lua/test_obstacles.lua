@@ -86,4 +86,13 @@ function S.stopped_player_across_two_lanes_blocks_both()
   obstacles.reset()
 end
 
+-- (our build) a stand-in is never set down past the edge of the game's road (engine_stub: northbound line at x = 0,
+-- 5.5 m each side): every one set down there hit the barrier (Moscow 2026-12-08)
+function S.no_stand_in_past_the_road_edge()
+  local real = require('hwTraffic/real')
+  T.eq(real.offRoad(3.65, 2000, 0, 1.9), nil, 'the outer lane of three: on the road')
+  T.ok((real.offRoad(7.3, 2000, 0, 1.9) or 0) > 2, 'a fifth lane out: past the edge')
+  T.eq(real.offRoad(-3.65, 2000, 0, 1.9), nil, 'the inner lane: on the road')
+end
+
 return S

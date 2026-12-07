@@ -174,6 +174,21 @@ local function linkLanes(link, fromNode, radius)
     local fwd, back = 0, 0
     for ch in link.lanes:gmatch('.') do if ch == '+' then fwd = fwd + 1 elseif ch == '-' then back = back + 1 end end
     if link.inNode and link.inNode ~= fromNode then fwd, back = back, fwd end
+    -- (our build) never more lanes than the road is wide: BeamNG.Earth's graph has "+++++" on a 12.4 m road (a merge),
+    -- and our 3.65 m lanes put the outer ones 1-4 m past its edge: soft bodies set down there hit the barrier and were
+    -- wrecks 1.5 s later (15 of 20 wrecks, Moscow 2026-12-08: every one past the road edge, every kept one inside)
+    if radius and radius > 0 then
+      local fit = math.max(1, math.floor(2 * radius / config.v.laneWidth_m + 0.3))
+      if fwd + back > fit then
+        if back > 0 then
+          local f = math.max(1, math.floor(fit * fwd / (fwd + back) + 0.5))
+          fwd, back = math.min(fwd, f), math.min(back, math.max(1, fit - f))
+        else
+          fwd = math.min(fwd, fit)
+        end
+        M.stats.narrowed = (M.stats.narrowed or 0) + 1
+      end
+    end
     if fwd > 0 then return fwd, back end
   end
   local w = 2 * (radius or 4)
@@ -181,6 +196,8 @@ local function linkLanes(link, fromNode, radius)
   if link.oneWay then return total, 0 end
   return math.max(1, math.floor(total / 2)), math.max(1, math.floor(total / 2))
 end
+
+M.linkLanes = linkLanes
 
 -- BeamNG's road graph (map.getMap(), West Coast USA 0.40, probe 2026-12-02) stores a one-way link only under its
 -- outNode: nodes[out].links[in], never nodes[in].links[out]; traffic runs inNode -> outNode. So a node's own links

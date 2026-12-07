@@ -71,6 +71,13 @@ function S.visual_edge_follows_the_game_cars_ahead()
   main.updateVisualMin(1)
   T.eq(S2.visMinD, v.visualMinDist_m - v.visualMinRate_ms, 'moves in at the rate, not at once')
   T.eq(main.visualMinD(), S2.visMinD, 'drawn from there')
+  -- (our build) out again only at visualMinOutRate_ms: a game car showing up far ahead does not wipe the model cars
+  -- between in a moment
+  local was = S2.visMinD
+  worldtraffic.guests[4] = { cwId = 'a', car = { s = 1900 } }
+  main.updateVisualMin(1)
+  T.eq(S2.visMinD, was + v.visualMinOutRate_ms, 'moves out slower, at the out rate')
+  worldtraffic.guests[4] = nil
   S2.full = true
   main.updateVisualMin(1)
   T.eq(main.visualMinD(), nil, 'full mode: no edge')

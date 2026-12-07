@@ -45,12 +45,18 @@ M.v = {
   fullBack_m = 150,
   fullAhead_m = 450,
   fullShare = 0.6,
-  fullHold_s = 4,                 -- the other mode must hold this long before it is taken (same carriageway)
+  -- (our build, Moscow 2026-12-08 seam samples: 5 full / visual changes in 200 s, each one swapping every car near him)
+  fullHold_s = 8,                 -- the other mode must hold this long before it is taken (same carriageway)
   visualMinDist_m = 500,          -- visual mode, the player's side: model cars nearer than this are never drawn ...
-  visualMinFloor_m = 200,         -- ... from here on they may be (no game car ahead on his side)
-  visualAfterGame_m = 40,         -- ... else from the farthest game car ahead on his side + this
-  visualMinRate_ms = 40,          -- ... the edge moves at most this fast (no cars popping as the game's come and go)
-  visualFade_m = 60,              -- faded in over this past the edge
+  -- (our build, the same samples: the game's cars reached 60-150 m ahead, the edge sat at its 200 m floor, faded in
+  -- to 260 m: an empty stretch of 100-200 m between the two)
+  visualMinFloor_m = 110,         -- ... from here on they may be (no game car ahead on his side)
+  visualAfterGame_m = 25,         -- ... else from the farthest game car ahead on his side + this
+  visualMinRate_ms = 40,          -- ... the edge comes in at most this fast (cars fade in as it does)
+  -- ... and goes out at most this fast: a game car appearing far ahead pushed it out 150 m in 4 s and every model car
+  -- in between went (the "blink" before ours appear further on, the same samples)
+  visualMinOutRate_ms = 8,
+  visualFade_m = 40,              -- faded in over this past the edge
   worldPinRange_m = 400,          -- a game car on our highway this close is pinned into our model (model cars follow it)
   -- 0.8.2 (owner: "be more picky about what cars are loaded near the player"): LOD 0 is the soft body's own
   -- look now, so a car goes soft body later (7 -> 4.5 s, busy 4 -> 3 s) and back sooner (9 -> 6 s): fewer

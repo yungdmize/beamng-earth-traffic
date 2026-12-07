@@ -673,6 +673,17 @@ function S.grow_pairs_lines_by_direction()
   T.ok(not j5, 'the player\'s carriageway must line up')
 end
 
+-- (our build) a lane string wider than the road (BeamNG.Earth: "+++++" on a 12.4 m merge) gives the lanes that fit
+function S.lane_strings_fit_the_road_width()
+  local corridorLoad = require('hwTraffic/corridorLoad')
+  T.eq(corridorLoad.linkLanes({ lanes = '+++++', oneWay = true, inNode = 'a' }, 'a', 6.2), 3, '5 on 12.4 m: 3')
+  T.eq(corridorLoad.linkLanes({ lanes = '+++', oneWay = true, inNode = 'a' }, 'a', 5.7), 3, '3 on 11.4 m: 3')
+  T.eq(corridorLoad.linkLanes({ lanes = '++', oneWay = true, inNode = 'a' }, 'a', 6.0), 2, 'never more than the string')
+  local f, b = corridorLoad.linkLanes({ lanes = '---+++', inNode = 'a' }, 'a', 8)
+  T.ok(f == 2 and b == 2, string.format('two-way 3+3 on 16 m: 2+2 (%d+%d)', f, b))
+  T.eq(corridorLoad.linkLanes({ lanes = '+++++', oneWay = true, inNode = 'a' }, 'a', nil), 5, 'no radius: the string')
+end
+
 -- (our build) a junction's own 1-lane link between 3 and 4 lanes is not a lane drop; a long narrowing and the road's
 -- ends stay as they are
 function S.short_lane_dip_is_filled()

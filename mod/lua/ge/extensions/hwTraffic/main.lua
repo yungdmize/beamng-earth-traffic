@@ -676,7 +676,9 @@ local function locatePlayer()
       -- back each time: cars blinking near him, a pile-up of the ones handed back, Moscow 2026-12-07); still on it
       -- (mine) when he turns to drive against it
       local against = not mine and signed < -0.5 and (S.motion.speed or 0) > M.AGAINST_MS
-      if not nearLat or math.abs(lat) < math.abs(nearLat) then near, nearS, nearLat = id, s, lat end
+      -- (our build) nor kept as the road beside him (S.beside) while he drives against it: matched to the other way
+      -- at 160 km/h, full / visual flipped with it and every car near him was swapped (seam samples 2026-12-08)
+      if not against and (not nearLat or math.abs(lat) < math.abs(nearLat)) then near, nearS, nearLat = id, s, lat end
       if math.abs(lat) < half and (mine or along > 0.3) and not against and (not bestScore or score < bestScore) then
         best, bestScore, bestS, bestLat = id, score, s, lat
       end
@@ -1074,8 +1076,10 @@ function M.updateVisualMin(dt)
   if not (S.onCorridor and S.full == false) then S.visMinD = nil; return end
   local want = M.visualMinTarget()
   local cur = S.visMinD or want
-  local step = config.v.visualMinRate_ms * (dt or 0)
-  S.visMinD = cur + math.max(-step, math.min(step, want - cur))
+  local v = config.v
+  local stepIn = v.visualMinRate_ms * (dt or 0)
+  local stepOut = (v.visualMinOutRate_ms or v.visualMinRate_ms) * (dt or 0)
+  S.visMinD = cur + math.max(-stepIn, math.min(stepOut, want - cur))
 end
 
 local function stepPuppets(cam, dt)

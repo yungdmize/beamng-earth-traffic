@@ -596,6 +596,28 @@ function M.blockedByReal(x, y, dx, dy, len, width, self, spacing)
   return nil
 end
 
+-- (our build) how far a car of `width` set down at (x, y, z) would reach past the edge of the game's nearest road
+-- (map.findClosestRoad, its nodes' radius), when more than EDGE_MARGIN_M; nil when it is on the road or no road graph.
+-- Every soft body set down past it hit the barrier and was a wreck 1.5 s later (Moscow 2026-12-08: 15 of 20 wrecks)
+M.EDGE_MARGIN_M = 0.3
+M.EDGE_FAR_M = 8
+function M.offRoad(x, y, z, width)
+  local mp = rawget(_G, 'map')
+  if not (mp and mp.findClosestRoad and mp.getMap) then return nil end
+  local ok, n1, n2, dist = pcall(mp.findClosestRoad, vec3(x, y, z or 0))
+  if not (ok and n1 and n2 and dist) then return nil end
+  local okM, m = pcall(mp.getMap)
+  local a, b = okM and m and m.nodes and m.nodes[n1], okM and m and m.nodes and m.nodes[n2]
+  if not (a and b and a.pos and b.pos and a.radius and b.radius) then return nil end
+  local ex, ey = b.pos.x - a.pos.x, b.pos.y - a.pos.y
+  local l2 = ex * ex + ey * ey
+  local t = l2 > 1e-6 and math.max(0, math.min(1, ((x - a.pos.x) * ex + (y - a.pos.y) * ey) / l2)) or 0
+  local over = dist + (width or 1.9) / 2 - (a.radius + (b.radius - a.radius) * t)
+  -- far past any road (a stretch the game's graph does not cover, BeamNG.Earth's unbuilt roads): not judged here
+  if over > M.EDGE_MARGIN_M and over <= M.EDGE_FAR_M then return over end
+  return nil
+end
+
 function M.blockedAt(x, y, dx, dy, len, width, self, spacing)
   local forced = spacing ~= nil and spacing < config.v.realSpacing_m
   local pv = world.playerVehicle()
@@ -750,6 +772,11 @@ function M.finishBind(e)
   -- clear space: never teleport into another real car or the player
   local blocker = M.blockedAt(x, y, dx, dy, withTrailer and e.tractorLen or car.len, car.width or 1.9, e,
     car.promoteForced and config.v.forcedSpacing_m or nil)
+  -- (our build) never past the edge of the game's road (the barrier is there)
+  if not blocker and M.offRoad(x, y, g, car.width or 1.9) then
+    blocker = 'the road edge'
+    M.stats.offRoad = (M.stats.offRoad or 0) + 1
+  end
   -- a semi: its trailer's box too (contrarian review 2 #11: a real combo longer than the model landed on a player
   -- right behind it)
   if not blocker and withTrailer and e.trailer.len then
