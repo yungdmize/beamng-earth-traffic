@@ -52,6 +52,8 @@ function S.left_car_blocks_its_lanes_and_traffic_brakes()
   obstacles.scan({ px = 2000, py = 14, playerVid = walker.id, ownVid = function() return false end })
   obstacles.applyBlocks(W.mic, real.footprintLanes)
   T.eq(blocksOf(ms, left.id), 0, 'moving: no blocks')
+  -- (our build) ... but still no stand-in set down on it while it is near (a Roamer landed on a moving game car)
+  T.eq(real.blockedAt(2000, -lat0, 1, 0, 4.6, 1.9, nil, nil), 'vehicle', 'moving near him: a stand-in on it refused')
   obstacles.reset()
 end
 

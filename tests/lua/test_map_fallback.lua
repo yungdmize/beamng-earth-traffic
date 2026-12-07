@@ -673,6 +673,80 @@ function S.grow_pairs_lines_by_direction()
   T.ok(not j5, 'the player\'s carriageway must line up')
 end
 
+-- (our build) a junction's own 1-lane link between 3 and 4 lanes is not a lane drop; a long narrowing and the road's
+-- ends stay as they are
+function S.short_lane_dip_is_filled()
+  local corridorLoad = require('hwTraffic/corridorLoad')
+  local pts = {}
+  for i = 0, 8 do pts[#pts + 1] = { 0, i * 50, 0 } end        -- 8 segments of 50 m
+  local l = { 3, 3, 1, 4, 4, 2, 2, 2 }
+  corridorLoad.fillLaneDips(pts, l)
+  T.eq(l[3], 3, 'the 50 m dip to 1 lane between 3 and 4: 3')
+  T.eq(l[6], 2, 'a 150 m narrowing to 2 at the end stays')
+  local l2 = { 3, 1, 1, 1, 3, 3, 3, 3 }
+  corridorLoad.fillLaneDips(pts, l2)
+  T.eq(l2[3], 1, 'a 150 m stretch of 1 lane stays')
+  local l3 = { 1, 3, 3, 3, 3, 3, 3, 1 }
+  corridorLoad.fillLaneDips(pts, l3)
+  T.ok(l3[1] == 1 and l3[8] == 1, 'the ends stay')
+end
+
+-- (our build) the other way left behind (300 m off): only it is taken afresh from the new trace, the player's side grows
+-- on with its cars (a whole rebuild took the player's jam with it, Moscow 2026-12-07)
+function S.lost_other_way_is_replaced_alone()
+  local mapstream = require('hwTraffic/mapstream')
+  local corridor = require('hwTraffic/corridor')
+  local model = require('hwTraffic/model')
+  local function spec(id, x, y0, y1)
+    return { id = id, name = id, points = { { x, y0, 0 }, { x, (y0 + y1) / 2, 0 }, { x, y1, 0 } }, lanes = 2,
+      speed_kmh = 100, ramps = {}, demand = { aadt = 20000, tier = 4 } }
+  end
+  local function cor2(xA, xB, a0, a1, b0, b1)
+    local c = corridor.new('t', 'map')
+    local A = corridor.buildCarriageway(spec('A', xA, a0, a1))
+    local B = corridor.buildCarriageway(spec('B', xB, b0 or a1, b1 or a0))
+    A.opposite, B.opposite = 'B', 'A'
+    corridor.add(c, A); corridor.add(c, B)
+    return c
+  end
+  local old = cor2(2, -300, 0, 2000)
+  T.ok(mapstream.snap(old), 'snapped')
+  local W = model.new(old, { hour = 12, dayType = 'weekday', seed = 3 })
+  local function car(id, s) return { id = id, s = s, len = 4.5, v = 5, lane = 0, lat = 0, tier = 'micro' } end
+  W.mic.A.cars = { car(1, 900), car(2, 950), car(3, 1000) }
+  W.mic.B.cars = { car(4, 500) }
+  W.mic.B.blocks = { { lane = 0, s0 = 400, s1 = 410 } }
+  local new = cor2(2, -2, -400, 2400)
+  -- without replace the far B is kept as it was
+  local j0 = mapstream.prepare(old, W, new, 2, 1000, 'A')
+  T.ok(j0 and j0.kept and not j0.fresh.B, 'B not lined up: kept (' .. tostring(j0 and j0.kept) .. ')')
+  local job, why = mapstream.prepare(old, W, new, 2, 1000, 'A', 'B')
+  T.ok(job and job.fresh.B, 'B taken afresh: ' .. tostring(why))
+  if not job then return end
+  T.ok(job.cways.A.spec.chain.s1 > old.cways.A.spec.chain.s1, 'A grows on as ever')
+  while not job.done do mapstream.step(job, nil) end
+  local removed = {}
+  local ok, info = mapstream.apply(old, W, job, { onRemove = function(c) removed[#removed + 1] = c.id end })
+  T.ok(ok, 'applied: ' .. tostring(info))
+  T.eq(#W.mic.A.cars, 3, 'the player side keeps its cars')
+  local sA = geo.project(old.cways.A.line, 2, 900)
+  T.ok(math.abs(W.mic.A.cars[1].s - sA) < 1, 'at the same place on the grown line')
+  local B = old.cways.B
+  T.ok(math.abs(B.line.xs[1] + 2) < 0.01, 'B on the new line beside the player')
+  T.eq(B.opposite, 'A', 'B still pairs with A')
+  T.eq(#W.mic.B.cars, 0, 'the old B cars gone'); T.eq(removed[1], 4, '... through onRemove')
+  T.eq(#W.mic.B.blocks, 0, 'and its wrecks')
+  local veh = 0
+  for i = 1, W.mac.B.n do veh = veh + W.mac.B.k[i] end
+  T.ok(veh > 0, 'the new B has traffic from its warm-up')
+  T.eq(W.mac.B.n, B.cells.n, 'its macro state on its own cells')
+  T.ok(info.fresh == 1, 'one carriageway fresh')
+  -- no other way near the player in the new trace: B kept, A still grows
+  local none = cor2(2, -300, -400, 2400, 2400, -400)
+  local j2 = mapstream.prepare(old, W, none, 2, 1000, 'A', 'B')
+  T.ok(j2 and not j2.fresh.B and j2.kept, 'no new other way near: kept')
+end
+
 -- Aidan 2026-12-06 ("a better indicator than speed limit"): a two-way trunk road (the Trans-Canada across northern
 -- Ontario, the Yellowhead through Jasper: posted 90 km/h) gets traffic from 70 km/h; a primary road still needs 95,
 -- and a trunk road through town (60 km/h) gets nothing. The class comes from the link, else a registered source.

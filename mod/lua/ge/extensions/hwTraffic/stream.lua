@@ -199,9 +199,21 @@ end
 
 -- Move one carriageway (cw, its macro state st and micro state ms) onto the new carriageway ncw (built from the new
 -- window). off: old s = new s + off. Mutates cw, st, ms in place, so every reference to them stays good.
-local function moveOne(W, cw, ncw, off, temps, env, out)
+-- fresh (our build, mapstream.prepare replace): ncw is another road taken in cw's place; nothing of the old one is
+-- carried (cars, wrecks, queues), all of it comes from the warmed model (off: FRESH_OFF, past any overlap)
+M.FRESH_OFF = -1e7
+local function moveOne(W, cw, ncw, off, temps, env, out, fresh)
   local id = cw.id
   local st, ms = W.mac[id], W.mic[id]
+  if fresh then
+    model.clearWindow(W, id, env)
+    local keep = {}
+    for _, c in ipairs(ms.cars) do                      -- pinned game cars are pinned again (worldtraffic)
+      if c.guest then out.dropped = out.dropped + 1 else c.s = min(c.s, ncw.line.length); keep[#keep + 1] = c end
+    end
+    ms.cars, ms.blocks = keep, {}
+    off = M.FRESH_OFF
+  end
   local oc, nc = cw.cells, ncw.cells
   local oldL, newL = cw.line.length, ncw.line.length
   local nch = ncw.spec.chain
@@ -264,6 +276,8 @@ local function moveOne(W, cw, ncw, off, temps, env, out)
           local lo = (wb and wb < first) and wb + 1 or 1
           layQueue(k, cong, nc, first - 1, -1, ts.upQ, lo, nc.n)
         end
+      elseif t.side == 'fresh' then
+        upQ = ts.upQ
       else
         -- new road upstream: the old entry queue stands on it now, from the splice back; the rest of the new road
         -- and the new entry queue come from the warmed model
@@ -306,7 +320,9 @@ local function moveOne(W, cw, ncw, off, temps, env, out)
   local rmap = map
   for _, car in ipairs(ms.cars) do
     local ns = car.s - off
-    if car.pinned or (ns - (car.len or 4.6) >= 0 and ns <= newL) then
+    if fresh and car.pinned then
+      keep[#keep + 1] = car
+    elseif car.pinned or (ns - (car.len or 4.6) >= 0 and ns <= newL) then
       car.s, car.sPrev = ns, (car.sPrev or car.s + off) - off
       if car.exitJ then car.exitJ = rmap[car.exitJ] end
       keep[#keep + 1] = car
@@ -364,25 +380,29 @@ function M.apply(cor, W, job, ncor, npack, env)
   end
   -- offsets first (all or nothing)
   local offs = {}
+  local fresh = job.fresh or {}
   for _, id in ipairs(cor.order) do
     local cw, ncw = cor.cways[id], ncor.cways[id]
     if not ncw then return nil, 'carriageway ' .. id .. ' missing' end
-    local o, n = cw.spec.chain, ncw.spec.chain
-    local a, b = max(o.s0, n.s0), min(o.s1, n.s1)
-    if b - a < 400 then return nil, 'no overlap on ' .. id end
-    local cm = (a + b) / 2
-    local sNew = (cm - n.s0) / (n.s1 - n.s0) * ncw.line.length
-    local x, y = geo.sample(ncw.line, sNew, 0)
-    local sOld, lat = geo.project(cw.line, x, y, (cm - o.s0) / (o.s1 - o.s0) * cw.line.length, 500)
-    if not sOld or abs(lat) > 3 then return nil, 'lines do not match on ' .. id end
-    offs[id] = sOld - sNew
+    if not fresh[id] then
+      local o, n = cw.spec.chain, ncw.spec.chain
+      local a, b = max(o.s0, n.s0), min(o.s1, n.s1)
+      if b - a < 400 then return nil, 'no overlap on ' .. id end
+      local cm = (a + b) / 2
+      local sNew = (cm - n.s0) / (n.s1 - n.s0) * ncw.line.length
+      local x, y = geo.sample(ncw.line, sNew, 0)
+      local sOld, lat = geo.project(cw.line, x, y, (cm - o.s0) / (o.s1 - o.s0) * cw.line.length, 500)
+      if not sOld or abs(lat) > 3 then return nil, 'lines do not match on ' .. id end
+      offs[id] = sOld - sNew
+    end
   end
   local out = { carried = 0, dropped = 0, cells = {} }
   for _, id in ipairs(cor.order) do
     local cw = cor.cways[id]
     local oldLine = cw.line
-    out.cells[id] = moveOne(W, cw, ncor.cways[id], offs[id], job.temps, env, out)
-    if env and env.onMoved then env.onMoved(id, offs[id], cw, oldLine) end
+    out.cells[id] = moveOne(W, cw, ncor.cways[id], offs[id] or M.FRESH_OFF, job.temps, env, out, fresh[id])
+    if fresh[id] then offs[id] = M.FRESH_OFF; out.fresh = (out.fresh or 0) + 1 end
+    if env and env.onMoved then env.onMoved(id, offs[id], cw, oldLine, fresh[id]) end
   end
   if npack then       -- (none for a traced road growing on: mapstream.lua)
     npack.us.h = cor.us.h

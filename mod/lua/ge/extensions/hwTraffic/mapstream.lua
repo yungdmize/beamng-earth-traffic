@@ -178,10 +178,15 @@ end
 -- Returns a job (stream.step it, then M.apply), or nil, why, lost (the caller rebuilds as before). lost: the
 -- player's own carriageway (playerId) has no line of the new trace near it: the player is on another road now.
 M.LOST_M = 10
-function M.prepare(cor, W, ncor, px, py, playerId)
+-- (our build) replace: the id of a carriageway (the other way of the player's) that is not grown on but taken afresh
+-- from the new trace: the new trace's carriageway running against the player's, warmed whole; the old one's cars go
+-- (stream.apply, job.fresh). The player's own carriageway grows on as ever, its traffic kept. Before, a lost other way
+-- rebuilt the whole corridor and the player's side lost its traffic with it (Moscow 2026-12-07, a jam gone in view).
+M.FRESH_NEAR_M = 60      -- the new other way must pass this close to the player
+function M.prepare(cor, W, ncor, px, py, playerId, replace)
   local g = config.v.cell_m
   local pad = config.v.usPrewarmPad_m
-  local job = { temps = {}, t0 = W.t, ms = 0, cways = {} }
+  local job = { temps = {}, t0 = W.t, ms = 0, cways = {}, fresh = {} }
   local taken, ids = {}, {}
   -- the player's carriageway first: whether the player is still on the corridor's road is the question that matters most
   if cor.cways[playerId] then ids[1] = playerId end
@@ -211,9 +216,49 @@ function M.prepare(cor, W, ncor, px, py, playerId)
     if min(o.s1, n.s1) - max(o.s0, n.s0) < M.MIN_M then return nil, id .. ': too little overlap' end
     return ncw, cw, o, n, L
   end
+  -- the other way taken afresh: the new trace's carriageway not yet taken that runs against the player's, near him
+  local function fresh(id)
+    local cw = cor.cways[id]
+    local pc = cor.cways[playerId]
+    local sP = pc and geo.project(pc.line, px, py)
+    if not sP then return nil, id .. ': no player line' end
+    local _, _, _, pdx, pdy = geo.sample(pc.line, sP, 0)
+    local best, bestD
+    for _, nid in ipairs(ncor.order) do
+      local nw = ncor.cways[nid]
+      if not taken[nw] then
+        local sN, _, d2 = geo.project(nw.line, px, py)
+        if sN then
+          local _, _, _, dx, dy = geo.sample(nw.line, sN, 0)
+          if pdx * dx + pdy * dy < -0.5 and (not bestD or d2 < bestD) then best, bestD = nw, d2 end
+        end
+      end
+    end
+    if not best or bestD > M.FRESH_NEAR_M * M.FRESH_NEAR_M then return nil, id .. ': no other way near the player' end
+    local L = floor(best.line.length / g) * g
+    if L < 2 * g then return nil, id .. ': new other way too short' end
+    local ncw = cutCw(best, 0, L, cw)
+    if not ncw then return nil, id .. ': could not cut the new other way' end
+    taken[best] = true
+    M.stats.fresh = (M.stats.fresh or 0) + 1
+    ncw.spec.chain = { id = 'map:' .. id .. '#' .. M.stats.fresh, s0 = 0, s1 = L }
+    local tm = tempModel(ncw, 0, L, cw, W, #job.temps)
+    if not tm then return nil, id .. ': could not warm the new other way' end
+    tm.side, tm.splice = 'fresh', -math.huge
+    job.temps[#job.temps + 1] = tm
+    return ncw
+  end
   for _, id in ipairs(ids) do
-    local ncw, cw, o, n, L = plan(id)
-    if not ncw then
+    local ncw, cw, o, n, L
+    if id == replace and id ~= playerId and job.cways[playerId] then
+      ncw, cw = fresh(id)
+      if ncw then job.fresh[id], job.freshN = true, (job.freshN or 0) + 1 end
+    else
+      ncw, cw, o, n, L = plan(id)
+    end
+    if ncw and job.fresh[id] then
+      job.cways[id] = ncw
+    elseif not ncw then
       local why, lost = cw, o
       -- another carriageway than the player's that does not line up (the opposite route chain took another branch,
       -- AK-2 autopilot run 2026-12-06: "B: lines part 300 m along", then the whole corridor never grew again): it

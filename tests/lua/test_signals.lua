@@ -88,4 +88,47 @@ function S.nothing_without_lights()
   end)
 end
 
+-- (our build) a queue moving off on green: with the launch boost (micro.accIn) more of it gets over the line in 20 s
+-- than with the highway IDM alone, and none closer than 1 m to the car ahead
+local function discharge(launch)
+  local config = require('hwTraffic/config')
+  local saved = config.v.launchV_ms
+  if not launch then config.v.launchV_ms = nil end
+  local cw = T.straightCorridor(4000, 3, {})
+  local ms = micro.new(cw, 1)
+  local ref = { action = 2 }
+  cw.signals = { { s = 1000, ref = ref } }
+  ms.cars = {}
+  local s = 1000 - signals.LINE_M - 0.5
+  for i = 1, 12 do
+    ms.cars[i] = { id = i, s = s, len = 4.5, v = 0, lane = 0, lat = 0, a = 1.3, b = 1.6, T = 1.2, s0 = 2.9, v0f = 1,
+      tier = 'micro', lcCool = 99 }
+    s = s - 4.5 - 2.9
+  end
+  ref.action = 0
+  local minGap = math.huge
+  for _ = 1, 200 do
+    local by = micro.sortLanes(ms)
+    local acc = {}
+    for i, c in ipairs(ms.cars) do acc[i] = micro.accIn(ms, c, 0, c.s, c.v, by) end
+    for i, c in ipairs(ms.cars) do
+      local vn = math.max(0, c.v + acc[i] * 0.1)
+      c.s, c.v = c.s + (c.v + vn) / 2 * 0.1, vn
+    end
+    for i = 2, #ms.cars do minGap = math.min(minGap, ms.cars[i - 1].s - ms.cars[i - 1].len - ms.cars[i].s) end
+  end
+  local over = 0
+  for _, c in ipairs(ms.cars) do if c.s > 1000 then over = over + 1 end end
+  config.v.launchV_ms = saved
+  return over, minGap
+end
+
+function S.queue_moves_off_briskly_on_green()
+  local base = discharge(false)
+  local over, minGap = discharge(true)
+  T.ok(over > base, string.format('over the line in 20 s: %d with the boost, %d without', over, base))
+  T.ok(over >= 7, string.format('at least 7 of 12 (%d)', over))
+  T.ok(minGap > 1, string.format('never closer than 1 m (%.1f)', minGap))
+end
+
 return S

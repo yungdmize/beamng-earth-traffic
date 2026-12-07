@@ -17,6 +17,11 @@ local M = {}
 M.SLOW_MS = 3          -- m/s: slower than this is an obstacle (a car moving with traffic is the model's business)
 M.RANGE_M = 400        -- only vehicles this near the player (blocks further off do nothing he can see)
 M.list = {}            -- this update's foreign vehicles near him: { vid, x, y, dx, dy, len, width, speed, player }
+-- (our build) every foreign vehicle this near him, at any speed: no stand-in is set down on one (M.blockedAt). Only the
+-- slow ones were looked at, and a soft body was swapped in on top of a moving game car (Moscow 2026-12-07: a Roamer
+-- on a crushed car against the barrier)
+M.SPAWN_RANGE_M = 120
+M.near = {}
 M.stats = { scans = 0, blocks = 0, refused = 0 }
 
 -- every vehicle object in the scene (getAllVehicles where the game has it, else the scene list)
@@ -44,7 +49,7 @@ end
 -- ctx: { px, py (player centre), playerVid, ownVid = function(vid) -> true for ours, skipVid = function(vid) -> true
 -- for vehicles to leave out (game cars we parked) }. Pure on the vehicle list (tested offline).
 function M.scan(ctx, vehicles)
-  local list = {}
+  local list, near = {}, {}
   M.stats.scans = M.stats.scans + 1
   for _, veh in ipairs(vehicles or M.allVehicles()) do
     local okId, id = pcall(function() return veh:getID() end)
@@ -58,14 +63,19 @@ function M.scan(ctx, vehicles)
       if okP and c then
         local rx, ry = c.x - (ctx.px or c.x), c.y - (ctx.py or c.y)
         local sp = math.sqrt(vel.x * vel.x + vel.y * vel.y)
-        if rx * rx + ry * ry < M.RANGE_M * M.RANGE_M and sp < M.SLOW_MS then
-          list[#list + 1] = { vid = id, x = c.x, y = c.y, dx = dir.x, dy = dir.y,
+        local d2 = rx * rx + ry * ry
+        local slow = d2 < M.RANGE_M * M.RANGE_M and sp < M.SLOW_MS
+        local near1 = d2 < M.SPAWN_RANGE_M * M.SPAWN_RANGE_M
+        if slow or near1 then
+          local o = { vid = id, x = c.x, y = c.y, dx = dir.x, dy = dir.y,
             len = world.vehLength(veh) or 4.6, width = world.vehWidth(veh) or 1.9, speed = sp, player = isPlayer }
+          if slow then list[#list + 1] = o end
+          if near1 then near[#near + 1] = o end
         end
       end
     end
   end
-  M.list = list
+  M.list, M.near = list, near
   return list
 end
 
@@ -104,15 +114,17 @@ end
 -- checks him with his own rule)? blockedBy(x, y, dx, dy, len, width, spacing, ox, oy, odx, ody, olen, owidth) is
 -- real.blockedByPlayer, the same clearance. Returns the vid or nil.
 function M.blockedAt(x, y, dx, dy, len, width, spacing, blockedBy)
-  for _, o in ipairs(M.list) do
-    if not o.player and blockedBy(x, y, dx, dy, len, width, spacing, o.x, o.y, o.dx, o.dy, o.len, o.width) then
-      M.stats.refused = M.stats.refused + 1
-      return o.vid
+  for _, set in ipairs({ M.list, M.near }) do
+    for _, o in ipairs(set) do
+      if not o.player and blockedBy(x, y, dx, dy, len, width, spacing, o.x, o.y, o.dx, o.dy, o.len, o.width) then
+        M.stats.refused = M.stats.refused + 1
+        return o.vid
+      end
     end
   end
   return nil
 end
 
-function M.reset() M.list = {} end
+function M.reset() M.list, M.near = {}, {} end
 
 return M

@@ -294,7 +294,15 @@ end
 
 moveEnv = function()
   return { onRemove = onRemove,
-    onMoved = function(id, off, cw, oldLine)
+    onMoved = function(id, off, cw, oldLine, fresh)
+      if fresh then
+        -- (our build) another road in its place (mapstream.prepare replace): nothing of the old one carries over
+        ground.prof[id] = nil
+        if S.groundSeed then S.groundSeed[id] = nil end
+        for vid, g in pairs(worldtraffic.guests) do if g.cwId == id then worldtraffic.guests[vid] = nil end end
+        impostors.phase[S.W.mac[id]] = nil
+        return
+      end
       ground.shift(cw, oldLine, off)
       if S.groundSeed then S.groundSeed[id] = nil end
       for _, e in ipairs(real.pool) do
@@ -495,8 +503,22 @@ local function followMap(now)
   if now - (S.mapT or 0) < 1 then return end
   local lost, far = M.oppositeLost(now)
   if lost then
-    diag.log('I', 'corridor', 'the other way is %.0f m from the player: the estimated road traced again here', far)
-    diag.event('oppositeLost', { m = math.floor(far) })
+    -- (our build) only the other way is taken afresh from a new trace; the player's side grows on with its traffic
+    -- (a whole rebuild here took the player's jam with it, Moscow 2026-12-07). No new trace that lines up with the
+    -- player's road: rebuilt whole as before
+    local cw = S.cor.cways[S.playerCw]
+    local p = S.lastPos
+    local ncor = p and not S.mapJob and corridorLoad.buildHere(config.v.usAhead_m, config.v.usBehind_m)
+    if ncor and config.t.earthRoutes then M.extendRoutes(ncor) end
+    local job = ncor and mapstream.prepare(S.cor, S.W, ncor, p.x, p.y, S.playerCw, cw.opposite)
+    local how = job and job.fresh[cw.opposite] and 'other way only' or (S.mapJob and 'waits for the grow' or 'whole')
+    diag.log('I', 'corridor', 'the other way is %.0f m from the player: traced again here (%s)', far, how)
+    diag.event('oppositeLost', { m = math.floor(far), how = how })
+    if how == 'other way only' then
+      S.mapJob, S.mapGrowWhy, S.mapLostN = job, nil, 0
+      return
+    end
+    if S.mapJob then return end
     S.mapJob, S.mapOffT, S.mapT, S.easeNext = nil, nil, now, true
     mapFallback(true)
     return

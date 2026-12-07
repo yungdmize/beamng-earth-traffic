@@ -13,6 +13,7 @@ local worldflow = require('hwTraffic/worldflow')
 local earthroads = require('hwTraffic/earthroads')
 
 local M = {}
+M.stats = {}
 
 M.PACK_DIRS = { '/hwTraffic/corridors/', '/settings/hwTraffic/corridors/' }
 
@@ -281,6 +282,30 @@ local function walk(m, a, b, len, reverse)
   return out
 end
 
+-- (our build) a short stretch with fewer lanes than the road on both sides of it (a junction's own link in the road
+-- graph: 1 lane between 3 and 4, Moscow 2026-12-07) is raised to the lesser of the two. On it the player was taken for
+-- a ramp-lane driver, the soft bodies behind him did not follow him and rammed him, and lane 0 emptied around him.
+M.DIP_M = 120
+function M.fillLaneDips(pts, segLanes)
+  local n = #segLanes
+  local function len(i)
+    local a, b = pts[i], pts[i + 1]
+    return math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+  end
+  local i = 1
+  while i <= n do
+    local j, run = i, 0
+    while j <= n and segLanes[j] == segLanes[i] do run = run + len(j); j = j + 1 end
+    local before, after = segLanes[i - 1], segLanes[j]
+    if before and after and run < M.DIP_M and segLanes[i] < before and segLanes[i] < after then
+      local to = math.min(before, after)
+      for k = i, j - 1 do segLanes[k] = to end
+      M.stats.dips = (M.stats.dips or 0) + 1
+    end
+    i = j
+  end
+end
+
 local function toSpec(id, name, nodes, rampsFromBranches)
   local pts, lanes, speeds, ramps = {}, {}, {}, {}
   local s = 0
@@ -307,6 +332,7 @@ local function toSpec(id, name, nodes, rampsFromBranches)
   -- the walk adds lanes per vertex for the edge ending there; perPoint() in corridor uses segment index
   local segLanes, segSpeed = {}, {}
   for i = 1, #pts - 1 do segLanes[i] = lanes[i + 1]; segSpeed[i] = speeds[i + 1] end
+  M.fillLaneDips(pts, segLanes)
   -- lineZ: the points carry the road graph's own heights (ground.lua takes them as the road height)
   return { id = id, name = name, points = pts, lanes = segLanes, speed_kmh = segSpeed, ramps = ramps,
     demand = { tier = 4 }, lineZ = true }

@@ -261,7 +261,19 @@ local function accIn(ms, d, lane, s, v, by, anticipate)
       v = max(0, v + (d.acc or 0) * tau)
     end
   end
-  local acc = idm(d, v, gap, vl or 0, v0)
+  -- (our build) moving off (from a light, a queue): under launchV_ms with the car ahead pulling away (or nothing ahead)
+  -- a driver accelerates up to launchA_f harder and closes up to launchT_f of his time gap, fading out with speed. The
+  -- highway IDM (1.3 m/s^2, 1.2 s) let a queue go on green one car after another, slowly (the player, 2026-12-07)
+  -- Only on roads with traffic lights: on a motorway it made stop-and-go waves run upstream at 36 km/h, where
+  -- NGSIM has 14-32 (test_waves)
+  local dm = d
+  local cv = config.v
+  local lit = ms.cw and ms.cw.signals and #ms.cw.signals > 0
+  if lit and cv.launchV_ms and v < cv.launchV_ms and (not gap or (vl or 0) >= v - 0.3) then
+    local k = 1 - v / cv.launchV_ms
+    dm = { a = d.a * (1 + (cv.launchA_f - 1) * k), b = d.b, T = d.T * (1 - (1 - cv.launchT_f) * k), s0 = d.s0 }
+  end
+  local acc = idm(dm, v, gap, vl or 0, v0)
   -- zipper: lane-0 drivers in an on-ramp zone ease off (max 1.5 m/s^2) for a ramp car just ahead of them
   -- that is still moving (> 5 m/s). Easing off for a ramp car stopped in the queue jammed lane 0 for good: lane 0
   -- stopped behind the queue, the queue never found a gap, lanes 1-2 ran on (capture feedback: "the right two
