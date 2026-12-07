@@ -131,12 +131,14 @@ function S.visual_corridor_leaves_the_road_to_the_game_on_fake_engine()
   local main = require('hwTraffic/main')
   local real = require('hwTraffic/real')
   local list, state, inserted = {}, 'off', 0
-  local behind
+  local behind, crawl
   gameplay_traffic.getState = function() return state end
   gameplay_traffic.getTrafficList = function() return list end
   gameplay_traffic.setupTraffic = function()
     behind = E.newVehicle(vec3(1.8, -2500, 0.5), vec3(0, 1, 0), 27)
     list[#list + 1] = behind.id
+    crawl = E.newVehicle(vec3(1.8, -2200, 0.5), vec3(0, 1, 0), 3)       -- (our build) a queue: 11 km/h
+    list[#list + 1] = crawl.id
     state = 'on'
   end
   gameplay_traffic.setActiveAmount = function() end
@@ -167,6 +169,7 @@ function S.visual_corridor_leaves_the_road_to_the_game_on_fake_engine()
   run(1, 60 * 20)
   T.ok(main.S.onCorridor and main.S.full, 'on the corridor, full mode')
   T.ok(worldtraffic.parked[behind.id], 'full: the hidden game car on our lanes is parked')
+  T.ok(not worldtraffic.parked[crawl.id], '(our build) a crawling one, part of a queue, is kept')
   -- every cell of the player's carriageway down to two lanes: visual after fullHold_s
   config.v.fullMinLanes = 3
   for _, id in ipairs(main.S.cor.order) do

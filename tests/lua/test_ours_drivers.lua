@@ -76,4 +76,31 @@ function S.labels_with_their_labels_on()
   T.eq(tdscompat.labelText({}, 104, 100, 90), 'hw  104 / 100  (90 km/h)  hw', 'our own driver')
 end
 
+-- (our build) lane changes take a gap with time to spare: behind (the follower's speed and how fast it closes), ahead,
+-- and in front of the player never under lcPlayerT_s / lcPlayerMin_m; forced changes take half, reckless 0.7
+function S.lane_change_needs_a_real_gap()
+  local micro = require('hwTraffic/micro')
+  local v = config.v
+  local d = { v = 25, s0 = 2 }
+  local foll = { v = 25 }
+  T.ok(not micro.gapsOk(d, foll, nil, 10, 1e9, false), '10 m in front of a car at 90 km/h: no')
+  T.ok(micro.gapsOk(d, foll, nil, 2 + 25 * v.lcRearT_s + 1, 1e9, false), 'its speed x lcRearT_s behind: yes')
+  local fast = { v = 35 }
+  T.ok(not micro.gapsOk(d, fast, nil, 30, 1e9, false), '30 m in front of one closing at 36 km/h faster: no')
+  T.ok(micro.gapsOk(d, fast, nil, 2 + 35 * v.lcRearT_s + 10 * v.lcTTC_s + 1, 1e9, false), 'with time for the closing: yes')
+  local player = { v = 30, pinned = true, tier = 'player' }
+  T.ok(not micro.gapsOk(d, player, nil, 20, 1e9, false), '20 m in front of the player at 108 km/h: no (was 8 m)')
+  T.ok(micro.gapsOk(d, player, nil, 30 * v.lcPlayerT_s + 5 * v.lcTTC_s + 1, 1e9, false), 'his speed x lcPlayerT_s: yes')
+  local slowP = { v = 0, pinned = true, tier = 'player' }
+  T.ok(not micro.gapsOk({ v = 0, s0 = 2 }, slowP, nil, 10, 1e9, false), 'in front of the stopped player: lcPlayerMin_m')
+  local lead = { v = 15 }
+  T.ok(not micro.gapsOk(d, nil, lead, 1e9, 8, false), 'right up behind a slower car ahead: no')
+  T.ok(micro.gapsOk(d, nil, lead, 1e9, 2 + 25 * v.lcFrontT_s + 10 * v.lcTTC_s * 0.5 + 1, false), 'room ahead: yes')
+  local need = 2 + 25 * v.lcRearT_s
+  T.ok(micro.gapsOk(d, foll, nil, need * 0.55, 1e9, true), 'forced (a merge): half')
+  local rd = { v = 25, s0 = 2, tds = { style = 'reckless' } }
+  T.ok(micro.gapsOk(rd, foll, nil, 2 + 25 * v.lcRearT_s * 0.75, 1e9, false), 'reckless: 0.7 of it')
+  T.ok(not micro.gapsOk(rd, foll, nil, 2 + 25 * v.lcRearT_s * 0.6, 1e9, false), '... not less')
+end
+
 return S

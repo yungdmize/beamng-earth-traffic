@@ -248,6 +248,7 @@ local function unpark(id, cam)
   return true
 end
 
+M.QUEUE_MS = 8           -- (our build) a game car on our highway slower than this is part of a queue: kept
 M.HANDED_MOVED_M = 20     -- farther than this from where it was parked: the game moved it
 M.HANDED_RETRY_S = 2      -- not moved after this long: asked again (while its spot is still out of sight)
 M.HANDED_TRIES = 3
@@ -344,6 +345,15 @@ function M.update(ctx)
           local _, vl, dir = world.vehPose(veh)
           vel = vl
           cwId, s, lat = M.onHighway(ctx.cor, c.x, c.y, dir.x, dir.y)
+        end
+        -- (our build) a game car crawling or standing (a queue: a crash, lights, the game's own jam) is never parked: our
+        -- model has no such jam, and parking it wiped the whole queue in front of the player (twice, Moscow 2026-12-07);
+        -- it stays the game's, pinned into our model when near so our cars queue behind it
+        local slow = false
+        if cwId then
+          local vv = vel or select(2, world.vehPose(veh))
+          slow = vv and math.sqrt(vv.x * vv.x + vv.y * vv.y) < M.QUEUE_MS or false
+          if slow then hidden = false; M.stats.queueKept = (M.stats.queueKept or 0) + 1 end
         end
         local parked = false
         if cwId then

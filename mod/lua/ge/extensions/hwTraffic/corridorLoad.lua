@@ -344,6 +344,8 @@ M.worldDemand = worldDemand
 -- expressways, many European and Asian urban motorways and US 50 mph expressways are posted 80 km/h. The limit read is
 -- the posted one (legalSpeed), so bends and junction approaches no longer count.
 M.FAST_MS = 22.2          -- m/s (80 km/h, 50 mph)
+M.WIDE_MS = 19.4          -- (our build) m/s (70 km/h): a divided road with WIDE_LANES lanes or more counts from here
+M.WIDE_LANES = 3
 -- Undivided (two-way) highways, Aidan 2026-12-06 ("yes, add them": rural Alaska's 65 mph Parks Hwy, NZ SH1 at
 -- 100 km/h): 95 km/h and up. Lower would take in every rural road (Earth's US rural default for a secondary road is
 -- 55 mph, France's two-lane roads 80 km/h); 60 mph US highways, 100 km/h roads (NZ, AU, Germany's Bundesstrassen)
@@ -438,7 +440,10 @@ function M.fastRoadHere()
     if lanes < 1 or (back or 0) < 1 then return false, 'a two-way road without a lane each way' end
     return true, string.format('two-way %s, %d+%d lanes at %.0f km/h', cls or 'road', lanes, back, sp * 3.6)
   end
-  if sp < M.FAST_MS then return false, string.format('a slow road (%.0f km/h)', sp * 3.6) end
+  -- (our build) a wide one (WIDE_LANES lanes or more) from WIDE_MS on: the 70 km/h city expressways of Moscow
+  -- (Kosinskoe shosse, the player 2026-12-07); their junctions and lights are not modelled
+  local wide = lanes >= M.WIDE_LANES and sp >= M.WIDE_MS
+  if sp < M.FAST_MS and not wide then return false, string.format('a slow road (%.0f km/h)', sp * 3.6) end
   if lanes < 2 then return false, 'one lane (a ramp?)' end
   return true, string.format('%d lanes at %.0f km/h', lanes, sp * 3.6)
 end
@@ -518,6 +523,20 @@ function M.buildHere(ahead, behind)
       if ok2 and m1 and m2 and m1 ~= n1 and m1 ~= n2 then
         local q1, q2 = nodePos(m, m1), nodePos(m, m2)
         local dot = (q1 and q2) and ((q2.x - q1.x) * t.x + (q2.y - q1.y) * t.y) / math.max(1e-6, (q2 - q1):length()) or 0
+        -- (our build) a one-way road there running the player's way (a collector, a parallel carriageway of a wide
+        -- motorway: M-12 in Moscow, 2026-12-07) is not the other way: it was flipped and walked against its one-way,
+        -- lay beside his lanes, took him over and its traffic came the wrong way. Looked for further left instead.
+        local ml = getLink(m, m1, m2)
+        if ml and ml.oneWay then
+          local i1 = ml.inNode or m1
+          local o1 = (i1 == m1) and m2 or m1
+          local a1, b1 = nodePos(m, i1), nodePos(m, o1)
+          if a1 and b1 then
+            dot = ((b1.x - a1.x) * t.x + (b1.y - a1.y) * t.y) / math.max(1e-6, (b1 - a1):length())
+            m1, m2 = i1, o1                          -- (m1 -> m2 is its direction of travel now, as dot)
+            if dot > 0 then dot = 0 end              -- (its traffic goes his way: not taken, the search goes on)
+          end
+        end
         if dot < -0.8 or dot > 0.8 then
           if dot > 0 then m1, m2 = m2, m1 end
           local f2 = walk(m, m1, m2, behind + 500)

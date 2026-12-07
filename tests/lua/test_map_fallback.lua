@@ -268,18 +268,59 @@ function S.slow_road_gets_nothing()
   cleanup(main)
 end
 
--- 55 mph (AK 2 in Fairbanks) and 80 km/h divided highways count; 70 km/h does not
+-- 55 mph (AK 2 in Fairbanks) and 80 km/h divided highways count; 70 km/h with two lanes does not, (our build) with
+-- three or more it does (Moscow's 70 km/h city expressways); 60 km/h never
 function S.speed_threshold_55mph_and_80kmh()
   local corridorLoad = require('hwTraffic/corridorLoad')
-  for _, c in ipairs({ { 55 * 0.44704, true }, { 80 / 3.6, true }, { 50 * 0.44704, true }, { 70 / 3.6, false } }) do
+  for _, c in ipairs({ { 55 * 0.44704, true }, { 80 / 3.6, true }, { 50 * 0.44704, true }, { 70 / 3.6, false, '++' },
+    { 70 / 3.6, true, '+++' }, { 70 / 3.6, true, '++++' }, { 60 / 3.6, false, '+++' } }) do
     local E = require('engine_stub')
     cleanup(require('hwTraffic/main'))
     setSpeed(c[1])
+    for _, nd in pairs(map.getMap().nodes) do
+      for _, l in pairs(nd.links) do l.lanes = c[3] end
+    end
     earth(E, 45.0, -75.0)
     E.player = E.newVehicle(vec3(1.8, 3000, 0.5), vec3(0, 1, 0), 20)
     local ok, why = corridorLoad.fastRoadHere()
-    T.eq(ok, c[2], string.format('%.0f km/h: %s', c[1] * 3.6, tostring(why)))
+    T.eq(ok, c[2], string.format('%.0f km/h %s: %s', c[1] * 3.6, tostring(c[3]), tostring(why)))
   end
+  for _, nd in pairs(map.getMap().nodes) do
+    for _, l in pairs(nd.links) do l.lanes = nil end
+  end
+  cleanup(require('hwTraffic/main'))
+end
+
+-- (our build) a one-way road just left of the player running his way (a collector) is not the other way: the search
+-- goes on to the southbound carriageway (M-12 in Moscow, 2026-12-07: the collector was flipped and became "B")
+function S.collector_his_way_is_not_the_other_way()
+  local E = require('engine_stub')
+  local corridorLoad = require('hwTraffic/corridorLoad')
+  cleanup(require('hwTraffic/main'))
+  local nodes = map.getMap().nodes
+  local added = {}
+  for i = 10, 50 do
+    local n = 'col' .. i
+    nodes[n] = { pos = vec3(-12, i * 100, 0), radius = 3.5, links = {} }
+    added[#added + 1] = n
+  end
+  for i = 10, 49 do
+    local l = { drivability = 1, oneWay = true, inNode = 'col' .. i, speedLimit = 22 }
+    nodes['col' .. i].links['col' .. (i + 1)] = l; nodes['col' .. (i + 1)].links['col' .. i] = l
+  end
+  earth(E, 45.0, -75.0)
+  E.player = E.newVehicle(vec3(1.8, 3000, 0.5), vec3(0, 1, 0), 25)
+  local cor = corridorLoad.buildHere(3000, 1000)
+  T.ok(cor and cor.cways.B, 'the other way found')
+  local B = cor and cor.cways.B
+  if B then
+    local x = B.spec.points[math.floor(#B.spec.points / 2)]
+    local bx = x.x or x[1]
+    T.ok(math.abs(bx + 25) < 3, string.format('it is the southbound carriageway (x %.1f), not the collector at -12', bx))
+    local p1, p2 = B.spec.points[1], B.spec.points[#B.spec.points]
+    T.ok((p2.y or p2[2]) < (p1.y or p1[2]), 'and it runs south')
+  end
+  for _, n in ipairs(added) do nodes[n] = nil end
   cleanup(require('hwTraffic/main'))
 end
 

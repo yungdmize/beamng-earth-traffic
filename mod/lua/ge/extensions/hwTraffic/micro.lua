@@ -9,6 +9,7 @@ local corridor = require('hwTraffic/corridor')
 local cars = require('hwTraffic/cars')
 local geo = require('hwTraffic/geo')
 local lanefix = require('hwTraffic/lanefix')
+local signals = require('hwTraffic/signals')
 
 local M = {}
 
@@ -239,6 +240,11 @@ local function accIn(ms, d, lane, s, v, by, anticipate)
   if b then local so = max(b.s0, s + 0.5) - s; if not gap or so < gap then gap, vl = so, 0 end end
   local le = laneEndAhead(ms, lane, s, 400)
   if le then local so = max(le, s + 0.5) - s; if not gap or so < gap then gap, vl = so, 0 end end
+  -- (our build) a red light (or a yellow it can stop for): a standing car at the stop line (signals.lua)
+  if lane >= 0 then
+    local sl = signals.stopFor(ms.cw, d, s, v)
+    if sl then local so = max(sl - s, 0.5); if not gap or so < gap then gap, vl = so, 0 end end
+  end
   if lane == -1 then
     local r, _, _, z1 = rampZone(ms.cw, s)
     if r and r.kind == 'on' and s > z1 - 120 then
@@ -328,6 +334,39 @@ function M.fasterBehind(ms, d, lane, by)
   return gap < (v.holdGap_m or 30) + closing * (v.holdLead_s or 6)
 end
 
+-- (our build) gap acceptance on top of MOBIL's braking test: a driver moves over only with time to spare behind him
+-- (the new follower's speed x lcRearT_s, and lcTTC_s for every m/s it closes), and ahead (his speed x lcFrontT_s);
+-- in front of the player (and the game's cars pinned in) lcPlayerT_s and at least lcPlayerMin_m. MOBIL alone let a
+-- car in with 1 m to spare as long as the one behind could brake at 4 m/s^2, and in front of the player at 8 m
+-- whatever the speed: cars threw themselves under each other and under the player (the player, 2026-12-07).
+-- A forced change (merge, lane end, exit) takes half; a reckless driver 0.7 of it.
+function M.gapsOk(d, nfoll, nlead, gapF, gapL, forced)
+  local v = config.v
+  if not v.lcRearT_s then return true end
+  local f = forced and 0.5 or 1
+  if d.tds and d.tds.style == 'reckless' then f = f * 0.7 end
+  local s0 = d.s0 or 2
+  if nfoll then
+    local fv = nfoll.v or 0
+    local closing = max(0, fv - (d.v or 0))
+    local need
+    if nfoll.pinned or nfoll.tier == 'player' then
+      need = max(v.lcPlayerMin_m * (forced and 0.6 or 1), fv * v.lcPlayerT_s * f) + closing * v.lcTTC_s
+    else
+      need = s0 + (fv * v.lcRearT_s + closing * v.lcTTC_s) * f
+    end
+    if gapF < need then return false end
+  end
+  if nlead then
+    local lv = nlead.v or 0
+    local closing = max(0, (d.v or 0) - lv)
+    local need = s0 + ((d.v or 0) * v.lcFrontT_s + closing * v.lcTTC_s * 0.5) * f
+    if (nlead.pinned or nlead.tier == 'player') then need = max(need, v.lcPlayerMin_m * 0.6) end
+    if gapL < need then return false end
+  end
+  return true
+end
+
 local function mobil(ms, d, by)
   local v = config.v
   if d.slowV or d.pinned or d.lcT then return end
@@ -363,8 +402,10 @@ local function mobil(ms, d, by)
       local gapF = nfoll and (d.s - d.len - nfoll.s) or 1e9
       local gapL = nlead and (nlead.s - nlead.len - d.s) or 1e9
       local urg = d.wantsMerge or 0
-      local bSafe = v.bSafe_ms2 + 4 * urg
-      if gapF >= 1 - 0.5 * urg and gapL >= 1 - 0.5 * urg then
+      -- (our build) a discretionary change asks the new follower for no more than bSafeDisc_ms2
+      local bSafe = (urgent or not v.bSafeDisc_ms2) and (v.bSafe_ms2 + 4 * urg) or v.bSafeDisc_ms2
+      if gapF >= 1 - 0.5 * urg and gapL >= 1 - 0.5 * urg and (nl == -1 or cur == -1
+        or M.gapsOk(d, nfoll, nlead, gapF, gapL, urgent)) then
         local aNew = accIn(ms, d, nl, d.s, d.v, by)
         local aNF, aNFnew = 0, 0
         local safe = aNew >= -bSafe
