@@ -79,6 +79,11 @@ M.v = {
   guardLat_m = 5.5,               -- ... 'near' only within this to the side (adjacent lane), else by closest approach
   guardDz_m = 3.5,                -- ... cars more than this above or below the player (another level) are not guarded
   guard_s = 4.0, guardMiss_m = 2.5, guardNear_m = 7.0, guardRange_m = 260,      -- (guard_s 3 until 0.9.3)
+  -- ... on another carriageway the closest approach must bring the bodies within this of each other (half widths + this):
+  -- ours 2026-12-08 jam: oncoming cars in the next lane over (3.7 m centre to centre, no median) passed the
+  -- guardMiss_m test one after another, each displaced a soft body round the stopped player, and those came straight
+  -- back as parked stand-ins teleported in front of him (832 must displacements in one drive)
+  guardMissOther_m = 0.6,
   realSpacing_m = 2.0,            -- a swap-in needs this much clear road ahead and behind (other vehicles, player)
   realSideGap_m = 0.6,            -- ... and this much beside it
   forcedSideGap_m = 0.3,          -- ... a forced swap this much beside it (the player included)

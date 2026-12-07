@@ -571,7 +571,9 @@ function M.update(T, ctx)
               if sqrt(d2) < nearM + size and side < v.guardLat_m and not rampBy then hit = true
               elseif tca <= v.guard_s then
                 local mx, my = rx + vx * tca, ry + vy * tca
-                hit = sqrt(mx * mx + my * my) < v.guardMiss_m + size * 0.5
+                local miss = cwId == p.cw and v.guardMiss_m + size * 0.5
+                  or ((pc and pc.width or 1.9) + (c.width or 1.9)) / 2 + (v.guardMissOther_m or v.guardMiss_m)
+                hit = sqrt(mx * mx + my * my) < miss
               end
               if hit then
                 -- 2026-12-04 drive: the guard's actions were not logged. An event when a car first comes under it
@@ -794,7 +796,10 @@ function M.update(T, ctx)
                 local rx, ry = ctx.posOf(r, r.cwId)
                 nearKeep = rx and (rx - p.x) ^ 2 + (ry - p.y) ^ 2 < v.holdNear_m ^ 2 or false
               end
-              if rk > 0 and not back and not nearKeep
+              -- (ours 2026-12-08 jam: a soft body bound 3 ms earlier was displaced again at once, two visible swaps for
+              -- nothing: one younger than minResidency_s goes only for a car about to be hit)
+              local fresh = young and ck >= v.giveWay_s
+              if rk > 0 and not back and not nearKeep and not fresh
                 and (ck < v.giveWay_s and rk > ck or rk > ck + v.evictMargin_s * (young and 2 or 1)) then
                 k = rk
               end

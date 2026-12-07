@@ -594,4 +594,53 @@ function S.hand_back_beside_him_judges_the_drift_back_to_its_lane()
   restore()
 end
 
+-- ours 2026-12-08 jam: an oncoming car on the other carriageway, in the next lane over (no median), passed the guard's
+-- closest-approach test and displaced soft bodies round the stopped player one after another. Another carriageway is a
+-- hit only when the bodies come within half widths + guardMissOther_m; a car coming at him wrong way is still guarded
+local function oncoming(side)
+  local W, Tt, player, real, x, now, restore = setup(0)
+  local ms = W.mic.test
+  place(ms, x, 5000, 1, 0)                           -- the model car ahead out of the way
+  local oc = cars.newCar(ms.r, false)
+  oc.s, oc.v, oc.lane, oc.len, oc.width, oc.cwId, oc.tier = 100, 25, 0, 4.6, 1.9, 'opp', 'near'
+  local px, py = 2000 - 2.3, micro.laneLat(ms.cw, 1, 2000)
+  local lists = { test = ms, opp = { cars = { oc } } }
+  local posOf = function(c)
+    if c == oc then return px + 60, py + side, 0, -1, 0 end
+    return micro.pose(ms, c, 1)
+  end
+  frame(Tt, W, player, 2000, 0, now, 0, 5, nil, { lists = lists, posOf = posOf })
+  return oc, Tt, real, restore
+end
+
+function S.oncoming_car_in_the_next_lane_is_not_guarded()
+  local oc, Tt, _, restore = oncoming(3.5)
+  T.ok(not oc.bubble, 'an oncoming car passing 3.5 m to the side is not a must car')
+  for _, c in ipairs(Tt.demote) do T.ok(c.displacedBy ~= oc, 'no soft body given up for it') end
+  restore()
+end
+
+function S.wrong_way_car_coming_at_him_is_still_guarded()
+  local oc, _, _, restore = oncoming(1.0)
+  T.ok(oc.bubble, 'a car on the other carriageway coming at him 1 m off is guarded')
+  restore()
+end
+
+-- ours 2026-12-08 jam: a soft body bound 3 ms earlier was displaced again at once (two visible swaps for nothing).
+-- One younger than minResidency_s keeps its slot unless the car is about to be hit (within giveWay_s)
+function S.fresh_soft_body_is_kept_unless_a_car_is_about_to_be_hit()
+  local W, Tt, player, real, _, now, restore = setup(20)
+  for _, c in ipairs(real) do c.wrecked = nil; tiers.onPromoted(Tt, c, now - 0.01) end
+  frame(Tt, W, player, 2000, 20, now, 0, 5)                   -- the car ahead about 1 s away
+  T.eq(#Tt.demote, 0, 'no soft body swapped in 10 ms ago is given up for a car a second away')
+  restore()
+  local W2, Tt2, player2, real2, x2, now2, restore2 = setup(20)
+  for _, c in ipairs(real2) do c.wrecked = nil; tiers.onPromoted(Tt2, c, now2 - 0.01) end
+  place(W2.mic.test, x2, 2009.5, 1, 0)                         -- about 0.2 s: about to be hit
+  for k, c in ipairs(real2) do place(W2.mic.test, c, 1960 - k * 6, k % 3, 0) end   -- well behind, never reached
+  frame(Tt2, W2, player2, 2000, 20, now2, 0, 5)
+  T.ok(#Tt2.demote >= 1, 'a fresh soft body still goes for a car about to be hit')
+  restore2()
+end
+
 return S
