@@ -235,10 +235,14 @@ local function unpark(id, cam)
   local c = world.vehCentre(veh)
   if not tdscompat.unparkHidden(cam, c.x, c.y, c.z) then return false end
   M.parked[id] = nil
-  call('insertTraffic', id)
+  -- (our build) switched on first, then back in the game's list: insertTraffic queues ai.setMode("traffic") to the car,
+  -- and queued to a switched-off car it was lost while the "stop" queued at park (removeTraffic(id, true)) was not; a
+  -- stopped "stop" turns itself "disabled": the taxi handed back in front of the player stood there with its brake on,
+  -- a queue behind it, till the end of the session (in game 2026-12-07, 4 cars handed back that way)
   pcall(function() veh:setActive(1) end)
+  call('insertTraffic', id)
   call('forceTeleport', id)       -- the game puts it on a road of its choosing (away from the player: we are off-highway)
-  M.handed[id] = { x = c.x, y = c.y, t = now(), tries = 1 }
+  M.handed[id] = { x = c.x, y = c.y, t = now(), tries = 1, at = now() }
   M.stats.unparked = (M.stats.unparked or 0) + 1
   diag.event('worldUnpark', { vid = id })
   return true
@@ -247,6 +251,22 @@ end
 M.HANDED_MOVED_M = 20     -- farther than this from where it was parked: the game moved it
 M.HANDED_RETRY_S = 2      -- not moved after this long: asked again (while its spot is still out of sight)
 M.HANDED_TRIES = 3
+M.HANDED_AI_S = 0.5       -- (our build) this long after it was handed back its AI mode is set again, once
+
+-- (our build) the game's traffic AI mode for a car again (its own setAiMode: "traffic" unless the player chose another)
+function M.wakeAi(id)
+  local g = gt()
+  local ok, tv = pcall(function()
+    local d = g and g.getTrafficData and g.getTrafficData()
+    return d and d[id]
+  end)
+  if not ok or type(tv) ~= 'table' or type(tv.setAiMode) ~= 'function' then return false end
+  if pcall(tv.setAiMode, tv) then
+    M.stats.aiWoken = (M.stats.aiWoken or 0) + 1
+    return true
+  end
+  return false
+end
 
 -- Cars handed back that are still where we parked them: ask the game again, at most HANDED_TRIES times.
 local function followHanded(cam)
@@ -255,9 +275,10 @@ local function followHanded(cam)
     local veh = world.getObj(id)
     if not veh or M.parked[id] then M.handed[id] = nil
     else
+      if h.at and t - h.at >= M.HANDED_AI_S then h.at = nil; M.wakeAi(id) end
       local c = world.vehCentre(veh)
       local dx, dy = c.x - h.x, c.y - h.y
-      if dx * dx + dy * dy > M.HANDED_MOVED_M * M.HANDED_MOVED_M then M.handed[id] = nil
+      if dx * dx + dy * dy > M.HANDED_MOVED_M * M.HANDED_MOVED_M and not h.at then M.handed[id] = nil
       elseif t - h.t >= M.HANDED_RETRY_S then
         if h.tries >= M.HANDED_TRIES then
           M.handed[id] = nil

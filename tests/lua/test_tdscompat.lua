@@ -122,6 +122,49 @@ function S.unpark_out_of_sight_and_retry_a_held_move()
   T.ok(config.v.worldUnparkCool_s > 0, 'config sane')
 end
 
+-- (our build) a car handed back is switched on before it goes back in the game's list (the AI mode queued to a
+-- switched-off car was lost) and its AI mode is set again a moment later, once
+function S.unparked_car_gets_its_ai_back()
+  local E = require('engine_stub')
+  local worldtraffic = require('hwTraffic/worldtraffic')
+  local car = E.newVehicle(vec3(0, -500, 0.5), vec3(0, 1, 0), 0)
+  car.active = false
+  local list, activeAtInsert, woken = {}, nil, 0
+  local saved = {}
+  for _, k in ipairs({ 'getTrafficList', 'insertTraffic', 'forceTeleport', 'setActiveAmount', 'getState',
+    'getTrafficData' }) do
+    saved[k] = gameplay_traffic[k]
+  end
+  local tv = { setAiMode = function() woken = woken + 1 end }
+  gameplay_traffic.getState = function() return 'on' end
+  gameplay_traffic.getTrafficList = function() return list end
+  gameplay_traffic.setActiveAmount = function() end
+  gameplay_traffic.insertTraffic = function(id) list[#list + 1] = id; activeAtInsert = E.vehicles[id].active end
+  gameplay_traffic.forceTeleport = function(id) E.vehicles[id].pos = vec3(3000, 3000, 0.5) end
+  gameplay_traffic.getTrafficData = function() return { [car.id] = tv } end
+  worldtraffic.state, worldtraffic.parked, worldtraffic.handed, worldtraffic.unparkT = 'on', {}, {}, nil
+  worldtraffic.parked[car.id] = true
+  local function step()
+    worldtraffic.update({ onHighway = false, ourNeed = 0, playerVid = -1, cam = CAM,
+      ownVid = function() return false end })
+  end
+  E.frame = 2000
+  step()
+  T.eq(activeAtInsert, true, 'switched on before it went back in the list')
+  T.eq(woken, 0, 'not at once')
+  T.ok(worldtraffic.handed[car.id] ~= nil, 'moved by the game, still followed for its AI')
+  E.frame = E.frame + math.ceil(worldtraffic.HANDED_AI_S / E.dt) + 1
+  worldtraffic.unparkT = E.frame * E.dt
+  step()
+  T.eq(woken, 1, 'its AI mode set again')
+  T.ok(worldtraffic.handed[car.id] == nil, 'then no longer followed')
+  E.frame = E.frame + 200
+  step()
+  T.eq(woken, 1, 'once')
+  for k, f in pairs(saved) do gameplay_traffic[k] = f end
+  worldtraffic.state, worldtraffic.parked, worldtraffic.handed = 'idle', {}, {}
+end
+
 -- ------------------------------------------------------------------ their drivers in our traffic (their API.md v1)
 -- Model cars get their driver on top of ours, soft bodies their in-car helpers; nothing changes without their mod or
 -- with it off.
